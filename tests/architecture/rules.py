@@ -74,6 +74,42 @@ PLATFORM_MODULES = frozenset(
     }
 )
 
+# Only these modules, relative to the package root, may start other
+# processes. Each one is a place where Tychoscope reaches outside itself,
+# so the list stays short and every entry is reviewed.
+PROCESS_ALLOWED_PATHS = frozenset({"workspace.py"})
+
+# Modules that start processes.
+PROCESS_MODULES = frozenset({"subprocess", "multiprocessing", "concurrent.futures", "pty"})
+
+# Calls that start a process through a shell or with no argument list,
+# refused everywhere. Matched by the end of the dotted name.
+SHELL_CALLS = frozenset(
+    {
+        "os.system",
+        "os.popen",
+        "os.startfile",
+        "os.execl",
+        "os.execle",
+        "os.execlp",
+        "os.execlpe",
+        "os.execv",
+        "os.execve",
+        "os.execvp",
+        "os.execvpe",
+        "os.spawnl",
+        "os.spawnle",
+        "os.spawnlp",
+        "os.spawnlpe",
+        "os.spawnv",
+        "os.spawnve",
+        "os.spawnvp",
+        "os.spawnvpe",
+        "os.posix_spawn",
+        "os.posix_spawnp",
+    }
+)
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -113,9 +149,43 @@ def platform_violations(source: str, path: str) -> list[Violation]:
     ]
 
 
+def process_violations(source: str, path: str) -> list[Violation]:
+    """Return how ``source`` starts processes where it must not.
+
+    Outside ``PROCESS_ALLOWED_PATHS`` no module may import a process
+    module. Nowhere may code start a process through a shell: no
+    ``os.system`` and the like, and no ``shell=`` argument other than a
+    literal ``False``.
+    """
+    tree = ast.parse(source, filename=path)
+    violations = []
+    if path not in PROCESS_ALLOWED_PATHS:
+        violations += [
+            Violation(path, line, f"imports {target}, but only {sorted(PROCESS_ALLOWED_PATHS)} may start processes")
+            for target, line in _imports(tree, path.split("/"))
+            if _is_process_module(target)
+        ]
+    violations += [
+        Violation(path, line, f"calls {name}(), which starts a process without an argument list")
+        for name, line in _called_names(tree, _os_aliases(tree))
+        if _ends_with_any(name, SHELL_CALLS)
+    ]
+    violations += [
+        Violation(path, node.lineno, "passes shell=, which runs a command through a shell")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and _uses_shell(node)
+    ]
+    return sorted(violations, key=lambda violation: violation.line)
+
+
 def scan_core(package_root: Path) -> list[Violation]:
     """Check every module under ``package_root/core``."""
     return _scan(package_root, package_root / CORE, core_violations)
+
+
+def scan_process(package_root: Path) -> list[Violation]:
+    """Check every module of the package for processes and shells."""
+    return _scan(package_root, package_root, process_violations)
 
 
 def scan_platform(package_root: Path) -> list[Violation]:
@@ -173,13 +243,38 @@ def _allowed_in_core(target: str) -> bool:
     return parts[0] in CORE_ALLOWED_MODULES
 
 
-def _called_names(tree: ast.AST) -> Iterator[tuple[str, int]]:
-    """Yield the dotted name of every call made through plain names."""
+def _called_names(tree: ast.AST, aliases: dict[str, str] | None = None) -> Iterator[tuple[str, int]]:
+    """Yield the dotted name of every call made through plain names.
+
+    ``aliases`` maps a name bound by ``from module import name`` to its
+    full dotted name, so ``system()`` can be read as ``os.system()``.
+    """
+    aliases = aliases or {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = _dotted_name(node.func)
             if name:
-                yield name, node.lineno
+                yield aliases.get(name, name), node.lineno
+
+
+def _os_aliases(tree: ast.AST) -> dict[str, str]:
+    return {
+        alias.asname or alias.name: f"os.{alias.name}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "os"
+        for alias in node.names
+    }
+
+
+def _is_process_module(target: str) -> bool:
+    return any(target == module or target.startswith(f"{module}.") for module in PROCESS_MODULES)
+
+
+def _uses_shell(call: ast.Call) -> bool:
+    return any(
+        keyword.arg == "shell" and not (isinstance(keyword.value, ast.Constant) and keyword.value.value is False)
+        for keyword in call.keywords
+    )
 
 
 def _dotted_name(node: ast.expr) -> str | None:

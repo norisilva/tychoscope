@@ -40,6 +40,25 @@ As conferências e os canais são add-ons, e os que vêm de fábrica se encaixam
 
 O git é o canal de fábrica. Outros, como issues do GitHub para um time de pessoas ou uma fila de mensagens para uma squad agêntica, entram sem mexer no núcleo.
 
+Para escrever um, crie uma classe e registre-a como entry point do seu pacote, no grupo `tychoscope.checks` ou `tychoscope.channels`:
+
+```toml
+[project.entry-points."tychoscope.checks"]
+my-check = "my_package.checks:MyCheck"
+```
+
+```python
+class MyCheck:
+    tychoscope_api = 1  # a versão do contrato para a qual o add-on foi escrito
+
+    def run(self, context):
+        # context.root é a cópia de trabalho, só para leitura.
+        # context.settings é a tabela deste add-on na configuração do alvo.
+        return []  # uma lista de tychoscope.core.findings.Finding
+```
+
+Um canal tem `answers(context)`, que devolve as respostas do time, e `publish(context, files)`, que entrega os arquivos do relatório. O contrato está em [`src/tychoscope/addons.py`](src/tychoscope/addons.py). Dois add-ons com o mesmo nome são recusados, para nenhum tomar o lugar de outro sem ninguém ver.
+
 ## Princípios
 
 - **Só leitura.** Nunca muda o repositório que observa e nunca executa o código dele.

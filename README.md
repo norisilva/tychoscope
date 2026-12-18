@@ -40,6 +40,25 @@ Checks and channels are add-ons, and the built-in ones plug in the same way as y
 
 Git is the built-in channel. Others, such as GitHub issues for a team of people or a message queue for an agentic squad, can be added without touching the core.
 
+To write one, make a class and register it as an entry point of your package, in the group `tychoscope.checks` or `tychoscope.channels`:
+
+```toml
+[project.entry-points."tychoscope.checks"]
+my-check = "my_package.checks:MyCheck"
+```
+
+```python
+class MyCheck:
+    tychoscope_api = 1  # the contract version this add-on was written for
+
+    def run(self, context):
+        # context.root is the working copy, read only.
+        # context.settings is this add-on's table in the target configuration.
+        return []  # a list of tychoscope.core.findings.Finding
+```
+
+A channel has `answers(context)`, which returns the team's signals, and `publish(context, files)`, which delivers the report files. The contract is in [`src/tychoscope/addons.py`](src/tychoscope/addons.py). Two add-ons with the same name are refused, so no add-on can silently take the place of another.
+
 ## Principles
 
 - **Read only.** It never changes the repository it observes and never runs its code.

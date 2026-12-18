@@ -7,10 +7,13 @@ against a planted violation before it is trusted on the real package.
 import pytest
 
 from tests.architecture.rules import (
+    PROCESS_ALLOWED_PATHS,
     core_violations,
     platform_violations,
+    process_violations,
     scan_core,
     scan_platform,
+    scan_process,
 )
 
 
@@ -162,3 +165,66 @@ def test_scan_platform_exempts_only_the_platform_adapters(tmp_path):
     _write(tmp_path, "adapters/fs.py", "import winreg\n")
     [violation] = scan_platform(tmp_path)
     assert violation.path == "adapters/fs.py"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import subprocess",
+        "import subprocess as sp",
+        "from subprocess import run",
+        "import multiprocessing",
+        "from concurrent.futures import ProcessPoolExecutor",
+        "import pty",
+    ],
+)
+def test_starting_processes_is_flagged_outside_the_allowed_modules(source):
+    assert process_violations(source, "checks/contracts.py")
+
+
+def test_the_allowed_modules_may_use_subprocess():
+    allowed = min(PROCESS_ALLOWED_PATHS)
+    assert process_violations("import subprocess\nsubprocess.run(['git'])", allowed) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.system('git status')",
+        "import os\nos.popen('git status')",
+        "import os\nos.execv('/bin/git', ['git'])",
+        "import os\nos.spawnl(0, 'git')",
+        "import os\nos.startfile('report.md')",
+        "from os import system\nsystem('git status')",
+    ],
+)
+def test_shell_and_raw_process_calls_are_flagged_everywhere(source):
+    allowed = min(PROCESS_ALLOWED_PATHS)
+    assert process_violations(source, allowed)
+
+
+@pytest.mark.parametrize("value", ["True", "1", "use_shell", "not False"])
+def test_shell_argument_is_flagged_unless_literally_false(value):
+    allowed = min(PROCESS_ALLOWED_PATHS)
+    source = f"import subprocess\nsubprocess.run(['git'], shell={value})"
+    assert process_violations(source, allowed)
+
+
+def test_shell_false_is_accepted():
+    allowed = min(PROCESS_ALLOWED_PATHS)
+    source = "import subprocess\nsubprocess.run(['git'], shell=False)"
+    assert process_violations(source, allowed) == []
+
+
+def test_ordinary_calls_named_like_process_calls_are_not_flagged():
+    source = "report.system('x')\nsettings.startfile = 1\nrun(['a'])"
+    assert process_violations(source, "checks/contracts.py") == []
+
+
+def test_scan_process_reads_the_whole_package(tmp_path):
+    allowed = min(PROCESS_ALLOWED_PATHS)
+    _write(tmp_path, allowed, "import subprocess\n")
+    _write(tmp_path, "checks/contracts.py", "import subprocess\n")
+    _write(tmp_path, "core/model.py", "import os\nos.system('x')\n")
+    violations = scan_process(tmp_path)
+    assert [v.path for v in violations] == ["checks/contracts.py", "core/model.py"]
