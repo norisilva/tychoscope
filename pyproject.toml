@@ -7,7 +7,9 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Nori Silva" }]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "bandit>=1.9,<2",
+]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Developers",
@@ -21,6 +23,7 @@ classifiers = [
 ]
 
 [project.entry-points."tychoscope.checks"]
+bandit = "tychoscope.checks.security:BanditCheck"
 contracts = "tychoscope.checks.contracts:ContractsCheck"
 
 [dependency-groups]
@@ -33,3 +36,5 @@ build-backend = "uv_build"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+# bandit calls stevedore with an argument stevedore now deprecates; not ours to fix.
+filterwarnings = ["ignore:The verify_requirements argument:DeprecationWarning:stevedore"]

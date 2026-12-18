@@ -5,7 +5,7 @@ import os
 import pytest
 
 from tests.checks.trees import make_tree
-from tychoscope.checks import imports
+from tychoscope.checks import files
 from tychoscope.checks.imports import Import, scan_imports
 
 
@@ -153,14 +153,14 @@ def test_two_files_with_the_same_module_name_both_count(tmp_path):
 
 def test_a_file_whose_details_cannot_be_read_is_skipped(tmp_path, monkeypatch):
     root = make_tree(tmp_path, {**APP, "lib/locked.py": "import apps.hud\n", "lib/open.py": "import lib.logger\n"})
-    real_lstat = imports.os.lstat
+    real_lstat = files.os.lstat
 
     def lstat(path, *args, **kwargs):
         if str(path).endswith("locked.py"):
             raise PermissionError("denied")
         return real_lstat(path, *args, **kwargs)
 
-    monkeypatch.setattr(imports.os, "lstat", lstat)
+    monkeypatch.setattr(files.os, "lstat", lstat)
     assert pairs(scan_imports(root)) == [("lib.open", "lib.logger")]
 
 

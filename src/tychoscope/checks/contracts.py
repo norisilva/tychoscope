@@ -34,12 +34,12 @@ import sys
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
 from typing import Any
 
 from ..addons import AddonContext
 from ..core.findings import Category, Finding, Severity
 from .imports import ImportGraph, scan_imports
+from .settings import CheckSettingsError, folders, is_list, refuse_unknown
 
 RULE_PREFIX = "contracts."
 UNREADABLE_RULE = "unreadable"
@@ -58,7 +58,7 @@ KIND_KEYS = {
 }
 
 
-class ContractSettingsError(ValueError):
+class ContractSettingsError(CheckSettingsError):
     """The contract settings cannot be used, and the message says where."""
 
 
@@ -181,9 +181,9 @@ def _unreadable(path: str) -> Finding:
 
 def parse_settings(settings: Mapping[str, Any]) -> ContractSettings:
     """Read the ``contracts`` table of a target configuration."""
-    _refuse_unknown(settings, SETTINGS_KEYS, "settings.contracts")
+    refuse_unknown(settings, SETTINGS_KEYS, "settings.contracts", ContractSettingsError)
     rules = settings.get("rules")
-    if not _is_list(rules) or not rules:
+    if not is_list(rules) or not rules:
         raise ContractSettingsError("settings.contracts.rules: needs at least one rule")
     parsed = tuple(_rule(rule, f"settings.contracts.rules[{index}]") for index, rule in enumerate(rules))
     ids = [rule.id for rule in parsed]
@@ -193,8 +193,8 @@ def parse_settings(settings: Mapping[str, Any]) -> ContractSettings:
     return ContractSettings(
         rules=parsed,
         scan_options={
-            "source_roots": _folders(settings.get("source_roots", ()), "settings.contracts.source_roots"),
-            "exclude": _folders(settings.get("exclude", ()), "settings.contracts.exclude"),
+            "source_roots": folders(settings.get("source_roots", ()), "settings.contracts.source_roots", ContractSettingsError),
+            "exclude": folders(settings.get("exclude", ()), "settings.contracts.exclude", ContractSettingsError),
         },
     )
 
@@ -205,7 +205,7 @@ def _rule(rule: object, where: str) -> Rule:
     kind = rule.get("kind")
     if kind not in KIND_KEYS:
         raise ContractSettingsError(f"{where}.kind: must be one of {sorted(KIND_KEYS)}")
-    _refuse_unknown(rule, KIND_KEYS[kind], where)
+    refuse_unknown(rule, KIND_KEYS[kind], where, ContractSettingsError)
     rule_id = rule.get("id")
     if not isinstance(rule_id, str) or not RULE_ID.fullmatch(rule_id):
         raise ContractSettingsError(f"{where}.id: required; letters, digits, '-' and '_'")
@@ -246,7 +246,7 @@ def _independent(value: object, where: str) -> tuple[str, ...]:
 
 
 def _names(value: object, where: str, *, allow_any: bool = False, allow_empty: bool = False) -> tuple[str, ...]:
-    if not _is_list(value) or (not value and not allow_empty):
+    if not is_list(value) or (not value and not allow_empty):
         raise ContractSettingsError(f"{where}: must be a list of module names")
     for name in value:
         valid = isinstance(name, str) and (MODULE_NAME.fullmatch(name) or (allow_any and name == ANY_MODULE))
@@ -257,26 +257,6 @@ def _names(value: object, where: str, *, allow_any: bool = False, allow_empty: b
     return tuple(value)
 
 
-def _folders(value: object, where: str) -> tuple[str, ...]:
-    if not _is_list(value):
-        raise ContractSettingsError(f"{where}: must be a list of folders relative to the repository")
-    for folder in value:
-        if not isinstance(folder, str) or not _is_relative_folder(folder):
-            raise ContractSettingsError(f"{where}: {folder!r} must be a folder inside the repository, written with '/'")
-    return tuple(value)
-
-
-def _is_relative_folder(folder: str) -> bool:
-    parts = PurePosixPath(folder).parts
-    return (
-        bool(parts)
-        and not folder.startswith("/")
-        and "\\" not in folder
-        and ":" not in folder
-        and ".." not in parts
-    )
-
-
 def _check_required_names(rule: Rule, graph: ImportGraph) -> None:
     for name in rule.required(graph.tops):
         if name not in rule.absent_ok and not any(_under(module, name) for module in graph.modules):
@@ -284,16 +264,6 @@ def _check_required_names(rule: Rule, graph: ImportGraph) -> None:
                 f"rule {rule.id}: {name} matches no module of the repository; "
                 "fix the name, or list it in absent_ok if it does not exist yet"
             )
-
-
-def _refuse_unknown(table: Mapping[str, object], known: frozenset[str], where: str) -> None:
-    unknown = sorted(set(table) - known)
-    if unknown:
-        raise ContractSettingsError(f"{where}: unknown keys {unknown}; known keys are {sorted(known)}")
-
-
-def _is_list(value: object) -> bool:
-    return isinstance(value, Sequence) and not isinstance(value, str)
 
 
 def _under(module: str, name: str) -> bool:

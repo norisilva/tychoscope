@@ -14,31 +14,12 @@ when the repository has a ``logging/`` folder of scripts.
 from __future__ import annotations
 
 import ast
-import os
-import stat
 import sys
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-# Folders of tools and environments, never part of the code under watch.
-SKIPPED_FOLDERS = frozenset(
-    {
-        ".git",
-        ".hg",
-        ".svn",
-        ".venv",
-        "venv",
-        ".tox",
-        ".nox",
-        ".mypy_cache",
-        ".pytest_cache",
-        ".ruff_cache",
-        "__pycache__",
-        "node_modules",
-        "site-packages",
-    }
-)
+from .files import python_files
 
 
 @dataclass(frozen=True)
@@ -112,37 +93,8 @@ def scan_imports(root: Path, *, source_roots: Sequence[str] = (), exclude: Seque
 
 def _source_files(root: Path, source_roots: Sequence[str], exclude: Sequence[str]) -> Iterator[_SourceFile]:
     deepest_first = sorted((PurePosixPath(folder).parts for folder in source_roots), key=len, reverse=True)
-    skipped = [PurePosixPath(folder).parts for folder in exclude]
-    for folder, subfolders, names in os.walk(root, followlinks=False):
-        here = Path(folder)
-        relative_parts = here.relative_to(root).parts
-        subfolders[:] = sorted(
-            name
-            for name in subfolders
-            if name not in SKIPPED_FOLDERS
-            and not _is_link(here / name)
-            and (*relative_parts, name) not in skipped
-        )
-        for name in sorted(names):
-            path = here / name
-            if name.endswith(".py") and not _is_link(path):
-                parts = (*relative_parts, name)
-                yield _describe(path, parts, deepest_first)
-
-
-def _is_link(path: Path) -> bool:
-    """A symbolic link, or on Windows a junction: neither is followed.
-
-    The junction is read from the reparse tag, which every supported Python
-    has; ``os.path.isjunction`` only arrived in 3.12.
-    """
-    try:
-        if path.is_symlink():
-            return True
-        reparse_tag = getattr(os.lstat(path), "st_reparse_tag", 0)  # 0 outside Windows
-    except OSError:
-        return True  # what cannot be inspected is not followed
-    return reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    for file in python_files(root, exclude):
+        yield _describe(file.path, file.parts, deepest_first)
 
 
 def _describe(path: Path, parts: tuple[str, ...], source_roots: list[tuple[str, ...]]) -> _SourceFile:
