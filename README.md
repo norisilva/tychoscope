@@ -62,6 +62,7 @@ schema = 1
 source = "git@github.com:me/my-app.git"   # a URL or a local folder
 branch = "main"
 checks = ["contracts", "bandit"]
+channel = "git"                           # optional: git is the default
 
 [targets.my-app.settings.git]             # optional: where the report goes
 repository = "git@github.com:me/tychoscope-reports.git"
@@ -80,9 +81,9 @@ The nightly run is `run --if-changed`: a target with no new commit is skipped, u
 
 A report that cannot be delivered stops nothing: the next night tries again. Its changes then show only in the state of each finding, not in the list of changes. Only one run of a target happens at a time; a second one is skipped.
 
-Each target's ledger, and the log of every run, are kept on the machine: in `%LOCALAPPDATA%\Tychoscope` on Windows, or the folder given with `--state-dir`. To move to another machine, copy that folder. If it is lost, Tychoscope refuses to replace the published ledger with one started afresh, which would give its ids to other findings: copy the published `ledger.json` into `<state folder>/<target>/ledger.json` and run again. The same refusal stops a published ledger edited by hand; put back the one Tychoscope wrote.
+Each target's ledger, and the log of every run, are kept on the machine: in `%LOCALAPPDATA%\Tychoscope` on Windows, or the folder given with `--state-dir`. To move to another machine, copy that folder. If it is lost, Tychoscope refuses to replace the published ledger with one started afresh, which would give its ids to other findings: copy the published `ledger.json` into `<state folder>/<target>/ledger.json` and run again. Do not edit the published files: a branch with a commit Tychoscope did not make is refused, and so is a ledger changed by hand. To recover, move the branch back to the last commit Tychoscope made.
 
-The exit code is 0 when every target ran completely or was skipped; 1 when a target, a check or the delivery of a report failed; and 2 for a mistake in the configuration or the command, such as a check that is not installed.
+The exit code is 0 when every target ran completely or was skipped; 1 when a target, a check or the delivery of a report failed; and 2 for a mistake in the configuration file or the command, such as a check that is not installed. Wrong settings of an add-on are found when it runs: that target gives 1, with the reason on the console.
 
 ### Settings of the built-in add-ons
 

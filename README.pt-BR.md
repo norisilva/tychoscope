@@ -62,6 +62,7 @@ schema = 1
 source = "git@github.com:eu/meu-app.git"  # um endereço ou uma pasta local
 branch = "main"
 checks = ["contracts", "bandit"]
+channel = "git"                          # opcional: o git é o padrão
 
 [targets.meu-app.settings.git]            # opcional: para onde vai o relatório
 repository = "git@github.com:eu/tychoscope-relatorios.git"
@@ -80,9 +81,9 @@ A rodada da noite é o `run --if-changed`: o alvo sem commit novo é pulado, a n
 
 Um relatório que não pôde ser entregue não para nada: a noite seguinte tenta de novo. As mudanças dele aparecem então só no estado de cada achado, não na lista de mudanças. Só uma rodada de cada alvo acontece por vez; uma segunda é pulada.
 
-O ledger de cada alvo e o log de cada rodada ficam na máquina: em `%LOCALAPPDATA%\Tychoscope` no Windows, ou na pasta dada com `--state-dir`. Para mudar de máquina, copie essa pasta. Se ela se perder, o Tychoscope se recusa a trocar o ledger publicado por um recomeçado, que daria os ids dele a outros achados: copie o `ledger.json` publicado para `<pasta de estado>/<alvo>/ledger.json` e rode de novo. A mesma recusa vale para um ledger publicado editado à mão; volte o que o Tychoscope escreveu.
+O ledger de cada alvo e o log de cada rodada ficam na máquina: em `%LOCALAPPDATA%\Tychoscope` no Windows, ou na pasta dada com `--state-dir`. Para mudar de máquina, copie essa pasta. Se ela se perder, o Tychoscope se recusa a trocar o ledger publicado por um recomeçado, que daria os ids dele a outros achados: copie o `ledger.json` publicado para `<pasta de estado>/<alvo>/ledger.json` e rode de novo. Não edite os arquivos publicados: uma branch com um commit que não foi o Tychoscope que fez é recusada, assim como um ledger mudado à mão. Para recuperar, volte a branch para o último commit feito pelo Tychoscope.
 
-O código de saída é 0 quando todos os alvos rodaram por inteiro ou foram pulados; 1 quando um alvo, uma conferência ou a entrega de um relatório falhou; e 2 para um erro na configuração ou no comando, como uma conferência que não está instalada.
+O código de saída é 0 quando todos os alvos rodaram por inteiro ou foram pulados; 1 quando um alvo, uma conferência ou a entrega de um relatório falhou; e 2 para um erro no arquivo de configuração ou no comando, como uma conferência que não está instalada. Configuração errada de um add-on aparece quando ele roda: esse alvo dá 1, com o motivo no console.
 
 ### Configurações dos add-ons de fábrica
 
