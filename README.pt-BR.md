@@ -17,11 +17,11 @@ O Tychoscope roda na sua própria máquina, em horário marcado, contra um ou ma
 3. compara com a rodada anterior, para que o que já existia vire linha de base e só o que piorar seja cobrado;
 4. publica um relatório que o time lê e responde.
 
-Sem CI, sem servidor, sem serviço pago. O git é o único canal entre o Tychoscope e o time.
+Sem CI, sem servidor e sem serviço pago de fábrica: o git é o canal padrão entre o Tychoscope e o time.
 
 ## O ciclo dos achados
 
-Cada achado tem um id que não muda, como `TYC-0042`, mesmo quando o código muda de lugar. O time responde no próprio repositório, e o Tychoscope lê as respostas na rodada seguinte:
+O time pode ser de pessoas, de agentes de IA ou dos dois: o ciclo é o mesmo. Cada achado tem um id que não muda, como `TYC-0042`, mesmo quando o código muda de lugar. Pelo canal git, o padrão, o time responde no próprio repositório, e o Tychoscope lê as respostas na rodada seguinte:
 
 | O time escreve | O Tychoscope marca o achado como |
 |---|---|
@@ -30,6 +30,15 @@ Cada achado tem um id que não muda, como `TYC-0042`, mesmo quando o código mud
 | Uma correção | corrigido, conferido pelo próprio código, não pela palavra de ninguém |
 
 O achado que volta é marcado como reaberto. O Tychoscope nunca manda ninguém executar nada: ele informa, e quem decide é o time.
+
+## Add-ons
+
+As conferências e os canais são add-ons, e os que vêm de fábrica se encaixam do mesmo jeito que os seus.
+
+- **Uma conferência** lê a cópia do repositório e devolve achados.
+- **Um canal** entrega o relatório ao time e traz as respostas de volta. As respostas são só "recebido" e "aceito", nunca comandos.
+
+O git é o canal de fábrica. Outros, como issues do GitHub para um time de pessoas ou uma fila de mensagens para uma squad agêntica, entram sem mexer no núcleo.
 
 ## Princípios
 

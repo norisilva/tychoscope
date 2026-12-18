@@ -17,11 +17,11 @@ Tychoscope runs on your own machine, on a schedule, against one or more Python r
 3. compares the result with the previous run, so inherited issues become a baseline and only what gets worse is raised;
 4. publishes a report that your team reads and answers.
 
-No CI, no server, no paid service. Git is the only channel between Tychoscope and the team.
+No CI, no server, no paid service by default: git is the default channel between Tychoscope and the team.
 
 ## The findings loop
 
-Every finding has a stable id, such as `TYC-0042`, that does not change when the code moves around. The team answers in its own repository, and Tychoscope reads the answers on the next run:
+The team can be people, AI agents or both: the loop is the same. Every finding has a stable id, such as `TYC-0042`, that does not change when the code moves around. Through the default git channel, the team answers in its own repository, and Tychoscope reads the answers on the next run:
 
 | The team writes | Tychoscope marks the finding as |
 |---|---|
@@ -30,6 +30,15 @@ Every finding has a stable id, such as `TYC-0042`, that does not change when the
 | A fix | fixed, confirmed by the code itself, not by anyone's word |
 
 A finding that comes back is marked reopened. Tychoscope never tells anyone to run anything: it informs, and the team decides.
+
+## Add-ons
+
+Checks and channels are add-ons, and the built-in ones plug in the same way as yours.
+
+- **A check** reads the copy of the repository and returns findings.
+- **A channel** delivers the report to the team and brings its answers back. Answers are only "received" and "accepted", never commands.
+
+Git is the built-in channel. Others, such as GitHub issues for a team of people or a message queue for an agentic squad, can be added without touching the core.
 
 ## Principles
 
