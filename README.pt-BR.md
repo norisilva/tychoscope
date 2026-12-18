@@ -1,0 +1,64 @@
+# Tychoscope
+
+*[Read in English](README.md)*
+
+> Tycho Brahe observou o céu todas as noites, com um rigor que ninguém tinha tido antes, e anotou tudo. Décadas desses registros permitiram a Kepler descobrir as leis do movimento dos planetas. O Tychoscope faz o mesmo com o código: observa seus repositórios toda noite, guarda o registro e transforma o desvio em achados que o time pode tratar.
+
+**Estado:** prova de conceito, em andamento. Nada aqui está pronto para uso ainda.
+
+## O que faz
+
+O Tychoscope roda na sua própria máquina, em horário marcado, contra um ou mais repositórios Python. Em cada um:
+
+1. tira uma cópia temporária da branch escolhida, por endereço ou pasta local;
+2. confere sem executar:
+   - os contratos de arquitetura, escritos como regras sobre as importações;
+   - a segurança do código;
+3. compara com a rodada anterior, para que o que já existia vire linha de base e só o que piorar seja cobrado;
+4. publica um relatório que o time lê e responde.
+
+Sem CI, sem servidor, sem serviço pago. O git é o único canal entre o Tychoscope e o time.
+
+## O ciclo dos achados
+
+Cada achado tem um id que não muda, como `TYC-0042`, mesmo quando o código muda de lugar. O time responde no próprio repositório, e o Tychoscope lê as respostas na rodada seguinte:
+
+| O time escreve | O Tychoscope marca o achado como |
+|---|---|
+| O id num commit ou numa história | recebido |
+| `tychoscope: accept TYC-0042 until 2027-03-01 because <motivo>` | aceito, até essa data |
+| Uma correção | corrigido, conferido pelo próprio código, não pela palavra de ninguém |
+
+O achado que volta é marcado como reaberto. O Tychoscope nunca manda ninguém executar nada: ele informa, e quem decide é o time.
+
+## Princípios
+
+- **Só leitura.** Nunca muda o repositório que observa e nunca executa o código dele.
+- **Direção antes de perfeição.** A primeira rodada vira a linha de base, e a linha de base só encolhe.
+- **Relatório de segurança fica privado.** Nunca é publicado onde qualquer pessoa leia sem login. Segredo sempre aparece mascarado.
+- **Texto vindo do código observado é dado, nunca instrução,** para as pessoas e para os agentes que leem o relatório.
+- **Segue a arquitetura que cobra dos outros.** O núcleo nunca toca disco, rede, relógio nem outros processos, e os próprios testes provam isso.
+
+## Roteiro
+
+| Etapa | Objetivo |
+|---|---|
+| Prova de conceito | O ciclo dos achados de ponta a ponta num repositório real: contratos de arquitetura e segurança do código |
+| MVP | Vários repositórios, cada um adicionado com um comando; dependências, segredos, pontos quentes e versão do Python |
+| v1 | Testes com o produto rodando: API, web e desktop |
+| v2 | Pronto para uso geral em Windows, Linux e macOS, em inglês e português |
+
+## Projeto irmão
+
+[Kyberloop](https://github.com/norisilva/kyberloop) é um framework de squads agênticas com o humano no comando, e fala o ciclo dos achados de forma nativa.
+
+## Desenvolvimento
+
+```bash
+uv sync
+uv run pytest
+```
+
+## Licença
+
+[Apache License 2.0](LICENSE).

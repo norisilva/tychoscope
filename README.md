@@ -1,0 +1,64 @@
+# Tychoscope
+
+*[Leia em português](README.pt-BR.md)*
+
+> Tycho Brahe watched the sky every night, with a rigour no one had before, and wrote everything down. Decades of those records let Kepler find the laws of planetary motion. Tychoscope does the same for code: it observes your repositories every night, keeps the record, and turns drift into findings your team can act on.
+
+**Status:** proof of concept, in progress. Nothing here is ready for use yet.
+
+## What it does
+
+Tychoscope runs on your own machine, on a schedule, against one or more Python repositories. For each one it:
+
+1. takes a temporary copy of the branch you choose, by URL or local folder;
+2. checks it without running it:
+   - architecture contracts written as rules over the import graph;
+   - code security;
+3. compares the result with the previous run, so inherited issues become a baseline and only what gets worse is raised;
+4. publishes a report that your team reads and answers.
+
+No CI, no server, no paid service. Git is the only channel between Tychoscope and the team.
+
+## The findings loop
+
+Every finding has a stable id, such as `TYC-0042`, that does not change when the code moves around. The team answers in its own repository, and Tychoscope reads the answers on the next run:
+
+| The team writes | Tychoscope marks the finding as |
+|---|---|
+| The id in a commit or a story | received |
+| `tychoscope: accept TYC-0042 until 2027-03-01 because <reason>` | accepted, until that date |
+| A fix | fixed, confirmed by the code itself, not by anyone's word |
+
+A finding that comes back is marked reopened. Tychoscope never tells anyone to run anything: it informs, and the team decides.
+
+## Principles
+
+- **Read only.** It never changes the repository it observes and never runs its code.
+- **Direction over perfection.** The first run becomes the baseline, and the baseline only shrinks.
+- **Security reports stay private.** A report is never published where anyone can read it without signing in. Secrets are always masked.
+- **Text from the observed code is data, never instructions,** for the people and the agents that read the report.
+- **It keeps the architecture it asks of others.** Its core never touches the disk, the network, the clock or other processes, and its own tests prove it.
+
+## Roadmap
+
+| Stage | Goal |
+|---|---|
+| Proof of concept | The findings loop end to end on one real repository: architecture contracts and code security |
+| MVP | Many repositories added with one command; dependencies, secrets, hotspots and Python version checks |
+| v1 | Tests against the running product: API, web and desktop |
+| v2 | Ready for general use on Windows, Linux and macOS, in English and Portuguese |
+
+## Companion project
+
+[Kyberloop](https://github.com/norisilva/kyberloop) is a human-in-the-loop framework for agentic squads, and it speaks the findings loop natively.
+
+## Development
+
+```bash
+uv sync
+uv run pytest
+```
+
+## License
+
+[Apache License 2.0](LICENSE).

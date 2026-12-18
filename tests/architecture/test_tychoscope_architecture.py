@@ -1,0 +1,32 @@
+"""Tychoscope keeps the architecture it asks of others.
+
+- The core is pure: no disk, network, clock, process or console, and no
+  reach into the rest of the package.
+- Code that only works on one operating system lives in
+  ``tychoscope/adapters/platform`` and nowhere else.
+"""
+
+from pathlib import Path
+
+from tests.architecture.rules import scan_core, scan_platform
+
+PACKAGE = Path(__file__).resolve().parents[2] / "src" / "tychoscope"
+
+
+def _describe(violations) -> str:
+    return "\n".join(f"{v.path}:{v.line} {v.reason}" for v in violations)
+
+
+def test_the_checks_have_something_to_read():
+    assert list((PACKAGE / "core").rglob("*.py")), "no Python files in the core"
+    assert list(PACKAGE.rglob("*.py")), "no Python files in the package"
+
+
+def test_core_is_pure():
+    violations = scan_core(PACKAGE)
+    assert not violations, _describe(violations)
+
+
+def test_platform_specific_code_lives_only_in_platform_adapters():
+    violations = scan_platform(PACKAGE)
+    assert not violations, _describe(violations)
