@@ -51,6 +51,37 @@ suggestions = 3      # inherited findings to suggest
 
 When a check fails, its findings are not taken as fixed, and the report names it. Why it failed stays in the log of the run, because an error can quote the code.
 
+## Running it
+
+The targets live in one TOML file, best kept in a private repository of its own:
+
+```toml
+schema = 1
+
+[targets.my-app]
+source = "git@github.com:me/my-app.git"   # a URL or a local folder
+branch = "main"
+checks = ["contracts", "bandit"]
+
+[targets.my-app.settings.git]             # optional: where the report goes
+repository = "git@github.com:me/tychoscope-reports.git"
+```
+
+By default the report goes to the branch `tychoscope` of the target itself, a branch with no history in common with the code. With `repository`, it goes to that repository instead, in a folder named after the target. Either way, Tychoscope first asks the destination, with no credentials, whether it opens without signing in, and publishes only on a clear "sign in first". It never publishes to the branch it observes, and never overwrites a branch it did not make.
+
+```bash
+tychoscope run --config targets.toml                   # every target, now
+tychoscope run --config targets.toml --target my-app   # one target
+tychoscope schedule --config targets.toml --at 02:00   # every night
+tychoscope unschedule
+```
+
+The nightly run is `run --if-changed`: a target with no new commit is skipped, unless its configuration or Tychoscope changed, an acceptance ended, the last run did not finish everything, or a week passed. On Windows the night is a task of the Task Scheduler: if the computer was off, it runs when it is back. When a new finding jumps the queue, Windows shows an alert with the target and how many, nothing more. On Linux and macOS the alert is off and the night is a cron line, for now.
+
+A report that cannot be delivered stops nothing: the next night tries again. Its changes then show only in the state of each finding, not in the list of changes. Only one run of a target happens at a time; a second one is skipped.
+
+Each target's ledger, and the log of every run, are kept on the machine: in `%LOCALAPPDATA%\Tychoscope` on Windows, or the folder given with `--state-dir`. The exit code is 0 when every target ran or was skipped, 1 when one failed, and 2 for a mistake in the configuration or the command.
+
 ## Add-ons
 
 Checks and channels are add-ons, and the built-in ones plug in the same way as yours.

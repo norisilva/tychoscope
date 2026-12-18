@@ -19,6 +19,7 @@ import shutil
 import stat
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -66,8 +67,7 @@ def working_copy(
         raise WorkspaceError(str(error)) from error
     with temporary_folder(temp_root) as folder:
         root = folder / "copy"
-        since = datetime.combine(today - timedelta(days=HISTORY_DAYS), datetime.min.time(), UTC)
-        head = _clone(git, source, branch, since, root)
+        head = _clone(git, source, branch, _window_start(today), root)
         yield WorkingCopy(root=root, head=head)
 
 
@@ -89,6 +89,48 @@ def temporary_folder(temp_root: Path | None = None) -> Iterator[Path]:
         raise
     else:
         _remove(folder)
+
+
+def remote_head(source: Source, branch: str) -> str | None:
+    """The last commit of ``branch`` at ``source``, asked without cloning.
+
+    ``None`` if the branch does not exist.
+    """
+    try:
+        git = Git.find().for_remote()
+        output = git.run("ls-remote", "--heads", source_location(source), f"refs/heads/{branch}")
+    except GitError as error:
+        raise WorkspaceError(f"could not ask {source} for the branch {branch}: {error}") from error
+    for line in output.splitlines():
+        commit, _, ref = line.partition("\t")
+        if ref == f"refs/heads/{branch}":
+            return commit
+    return None
+
+
+def file_churn(root: Path, today: date) -> dict[str, int]:
+    """How many commits of the window changed each file of the working copy.
+
+    The commit right before the window is left out: in the copy it has no
+    parent, so it would seem to change every file.
+    """
+    since = _window_start(today).strftime("%Y-%m-%d %H:%M:%S +0000")
+    try:
+        git = Git.find().without_user_settings()
+        output = git.run("-C", str(root), "log", "-z", "--format=", "--name-only", f"--since={since}")
+    except GitError as error:
+        raise WorkspaceError(f"could not read which files change often: {error}") from error
+    names = (name.strip("\n") for name in output.split("\0"))
+    return dict(Counter(name for name in names if name))
+
+
+def source_location(source: Source) -> str:
+    """The source as git takes it: a URL, or the path of a folder."""
+    return source.url if isinstance(source, GitUrl) else str(source.path)
+
+
+def _window_start(today: date) -> datetime:
+    return datetime.combine(today - timedelta(days=HISTORY_DAYS), datetime.min.time(), UTC)
 
 
 def _clone(git: Git, source: Source, branch: str, since: datetime, root: Path) -> str:
@@ -117,7 +159,7 @@ def _clone_args(source: Source, branch: str, root: Path) -> list[str]:
     # A local folder is cloned through git's transport, as a URL would be:
     # without it git hard-links files and ignores the history limit.
     local = ["--no-local"] if isinstance(source, LocalFolder) else []
-    location = source.url if isinstance(source, GitUrl) else str(source.path)
+    location = source_location(source)
     return [
         "clone",
         "--quiet",

@@ -22,6 +22,9 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 
+[project.scripts]
+tychoscope = "tychoscope.cli:main"
+
 [project.entry-points."tychoscope.checks"]
 bandit = "tychoscope.checks.security:BanditCheck"
 contracts = "tychoscope.checks.contracts:ContractsCheck"

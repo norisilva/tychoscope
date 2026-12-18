@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from tests.git_samples import commit, git, new_repository, plain_git_settings  # noqa: F401 (fixture)
+from tests.git_samples import commit, git, new_repository, plain_git_settings, write_and_commit  # noqa: F401 (fixture)
 from tychoscope import git as git_tool
 from tychoscope import workspace
 from tychoscope.config import GitUrl, LocalFolder
@@ -260,3 +260,34 @@ def test_a_temporary_folder_is_removed_at_the_end_and_after_an_error(work):
         with workspace.temporary_folder(work) as folder:
             raise RuntimeError("stop")
     assert list(work.iterdir()) == []
+
+
+# What the nightly run asks before cloning, and what the suggestion reads
+
+
+def test_the_last_commit_of_a_branch_is_told_without_cloning(origin):
+    assert workspace.remote_head(LocalFolder(origin), "main") == git(origin, "rev-parse", "main")
+    assert workspace.remote_head(LocalFolder(origin), "dev") == git(origin, "rev-parse", "dev")
+
+
+def test_a_branch_that_does_not_exist_has_no_last_commit(origin):
+    assert workspace.remote_head(LocalFolder(origin), "nope") is None
+
+
+def test_a_source_that_cannot_be_asked_gives_a_clear_error(tmp_path):
+    with pytest.raises(WorkspaceError, match="could not ask"):
+        workspace.remote_head(GitUrl((tmp_path / "missing").as_uri()), "main")
+
+
+def test_churn_counts_the_commits_of_the_window_that_changed_each_file(tmp_path, work):
+    origin = new_repository(tmp_path / "busy")
+    write_and_commit(origin, {"old.py": "1\n", "both.py": "1\n"}, "before the window", OLD)
+    write_and_commit(origin, {"both.py": "2\n", "é.py": "1\n"}, "first", RECENT)
+    write_and_commit(origin, {"both.py": "3\n"}, "second", RECENT)
+    with working_copy(LocalFolder(origin), "main", TODAY, temp_root=work) as copy:
+        assert workspace.file_churn(copy.root, TODAY) == {"both.py": 2, "é.py": 1}
+
+
+def test_a_branch_quiet_for_the_whole_window_has_no_churn(origin, work):
+    with working_copy(LocalFolder(origin), "main", date(2027, 6, 1), temp_root=work) as copy:
+        assert workspace.file_churn(copy.root, date(2027, 6, 1)) == {}

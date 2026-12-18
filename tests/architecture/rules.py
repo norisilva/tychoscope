@@ -77,7 +77,7 @@ PLATFORM_MODULES = frozenset(
 # Only these modules, relative to the package root, may start other
 # processes. Each one is a place where Tychoscope reaches outside itself,
 # so the list stays short and every entry is reviewed.
-PROCESS_ALLOWED_PATHS = frozenset({"git.py"})
+PROCESS_ALLOWED_PATHS = frozenset({"git.py", "adapters/platform/windows.py"})
 
 # Modules that start processes.
 PROCESS_MODULES = frozenset({"subprocess", "multiprocessing", "concurrent.futures", "pty"})

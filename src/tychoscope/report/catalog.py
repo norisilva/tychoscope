@@ -96,6 +96,9 @@ ENGLISH = {
         "of the branch: the finding is accepted until that day."
     ),
     "answer.fixed": "Fix the code: the next run confirms it, and nobody needs to close anything by hand.",
+    "alert.title": "Tychoscope: {target}",
+    "alert.one": "1 new finding jumps the queue. See report.md.",
+    "alert.other": "{count} new findings jump the queue. See report.md.",
 }
 
 PORTUGUESE = {
@@ -181,6 +184,9 @@ PORTUGUESE = {
         "de texto da branch: o achado fica aceito até esse dia."
     ),
     "answer.fixed": "Corrija o código: a rodada seguinte confere, e ninguém precisa fechar nada à mão.",
+    "alert.title": "Tychoscope: {target}",
+    "alert.one": "1 achado novo passa na frente. Veja o report.md.",
+    "alert.other": "{count} achados novos passam na frente. Veja o report.md.",
 }
 
 CATALOG: Mapping[str, Mapping[str, str]] = {"en": ENGLISH, "pt_BR": PORTUGUESE}

@@ -298,3 +298,39 @@ def test_report_mistakes_are_refused(table, message):
 def test_the_report_must_be_a_table():
     with pytest.raises(ConfigError, match="report"):
         parse(target_with(report='"pt_BR"'))
+
+
+# The fingerprint tells the nightly run that the rules changed (D20)
+
+
+def only_target(text):
+    return parse(text).targets[0]
+
+
+def test_the_same_configuration_gives_the_same_fingerprint():
+    assert only_target(MINIMAL).fingerprint() == only_target(MINIMAL).fingerprint()
+
+
+def test_layout_and_comments_do_not_change_the_fingerprint():
+    spaced = MINIMAL.replace('branch = "main"', '# the default branch\nbranch   =   "main"')
+    assert only_target(spaced).fingerprint() == only_target(MINIMAL).fingerprint()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"branch": '"dev"'},
+        {"checks": '["contracts", "bandit"]'},
+        {"channel": '"other"'},
+        {"source": '"https://example.com/other.git"'},
+        {"report": '{ language = "pt_BR" }'},
+        {"settings": "{ contracts = { layers = [\"core\"] } }"},
+    ],
+)
+def test_any_setting_of_the_target_changes_the_fingerprint(change):
+    assert only_target(target_with(**change)).fingerprint() != only_target(target_with()).fingerprint()
+
+
+def test_a_date_in_the_settings_can_be_fingerprinted():
+    target = only_target(target_with(settings="{ contracts = { since = 2026-12-18 } }"))
+    assert len(target.fingerprint()) == 64

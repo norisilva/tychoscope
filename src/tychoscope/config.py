@@ -23,6 +23,8 @@ is refused, so a typo never silently turns a setting off.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import tomllib
 from collections.abc import Mapping
@@ -97,6 +99,23 @@ class Target:
     def settings_for(self, addon: str) -> Mapping[str, Any]:
         """Return the settings of one add-on, read-only; empty if none."""
         return self.settings.get(addon, NO_SETTINGS)
+
+    def fingerprint(self) -> str:
+        """A digest of every setting of the target, to tell when they change.
+
+        Layout and comments of the file do not count; values do.
+        """
+        fields = {
+            "name": self.name,
+            "source": str(self.source),
+            "branch": self.branch,
+            "checks": self.checks,
+            "channel": self.channel,
+            "settings": self.settings,
+            "report": vars(self.report),
+        }
+        text = json.dumps(fields, sort_keys=True, default=_plain, ensure_ascii=True)
+        return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -262,6 +281,13 @@ def _settings(value: object, used: set[str], where: str) -> Mapping[str, Mapping
         if not isinstance(table, dict):
             raise ConfigError(f"{where}.{addon}: must be a table")
     return _frozen(value)
+
+
+def _plain(value: Any) -> Any:
+    """What JSON cannot write by itself: read-only tables, and TOML dates."""
+    if isinstance(value, Mapping):
+        return dict(value)
+    return value.isoformat()
 
 
 def _frozen(value: Any) -> Any:

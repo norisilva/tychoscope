@@ -51,6 +51,37 @@ suggestions = 3      # herdados a sugerir
 
 Quando uma conferência falha, os achados dela não contam como corrigidos, e o relatório diz qual falhou. O motivo fica no log da rodada, porque um erro pode citar o código.
 
+## Como rodar
+
+Os alvos ficam num arquivo TOML, de preferência num repositório privado só dele:
+
+```toml
+schema = 1
+
+[targets.meu-app]
+source = "git@github.com:eu/meu-app.git"  # um endereço ou uma pasta local
+branch = "main"
+checks = ["contracts", "bandit"]
+
+[targets.meu-app.settings.git]            # opcional: para onde vai o relatório
+repository = "git@github.com:eu/tychoscope-relatorios.git"
+```
+
+De fábrica, o relatório vai para a branch `tychoscope` do próprio alvo, uma branch sem histórico em comum com o código. Com `repository`, vai para esse repositório, numa pasta com o nome do alvo. Nos dois casos, o Tychoscope pergunta antes ao destino, sem credencial nenhuma, se ele abre sem login, e só publica com um "faça login" claro. Nunca publica na branch que observa e nunca sobrescreve uma branch que não foi ele que fez.
+
+```bash
+tychoscope run --config targets.toml                    # todos os alvos, agora
+tychoscope run --config targets.toml --target meu-app   # um alvo
+tychoscope schedule --config targets.toml --at 02:00    # toda noite
+tychoscope unschedule
+```
+
+A rodada da noite é o `run --if-changed`: o alvo sem commit novo é pulado, a não ser que a configuração dele ou o Tychoscope tenham mudado, um aceite tenha vencido, a última rodada não tenha terminado tudo ou tenha passado uma semana. No Windows, a noite é uma tarefa do Agendador de Tarefas: se o computador estava desligado, ela roda quando ele voltar. Quando um achado novo passa na frente, o Windows mostra um aviso com o alvo e quantos são, e mais nada. No Linux e no macOS, por enquanto, o aviso fica desligado e a noite é uma linha do cron.
+
+Um relatório que não pôde ser entregue não para nada: a noite seguinte tenta de novo. As mudanças dele aparecem então só no estado de cada achado, não na lista de mudanças. Só uma rodada de cada alvo acontece por vez; uma segunda é pulada.
+
+O ledger de cada alvo e o log de cada rodada ficam na máquina: em `%LOCALAPPDATA%\Tychoscope` no Windows, ou na pasta dada com `--state-dir`. O código de saída é 0 quando todos os alvos rodaram ou foram pulados, 1 quando algum falhou e 2 para um erro na configuração ou no comando.
+
 ## Add-ons
 
 As conferências e os canais são add-ons, e os que vêm de fábrica se encaixam do mesmo jeito que os seus.

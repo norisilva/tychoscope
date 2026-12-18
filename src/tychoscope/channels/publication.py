@@ -34,7 +34,7 @@ from ..addon_settings import AddonSettingsError, refuse_unknown
 from ..addons import AddonContext
 from ..config import ConfigError, LocalFolder, Source, parse_branch, parse_source
 from ..git import Git, GitError
-from ..workspace import WorkspaceError, temporary_folder
+from ..workspace import WorkspaceError, source_location, temporary_folder
 from .visibility import Visibility, visibility
 
 DEFAULT_BRANCH = "tychoscope"
@@ -134,7 +134,7 @@ def _commit_and_push(
     def run(*args: str) -> str:
         return git.run(*settings, *args)
 
-    location, branch = _location(destination.source), destination.branch
+    location, branch = source_location(destination.source), destination.branch
     if run("ls-remote", "--heads", location, f"refs/heads/{branch}").strip():
         local = ["--no-local"] if isinstance(destination.source, LocalFolder) else []
         run("clone", "--quiet", "--depth=1", "--single-branch", "--no-tags", "--origin=origin",
@@ -157,7 +157,3 @@ def _commit_and_push(
     message = f"Tychoscope report for {context.target.name}, {day}, at {commit}"
     run("-C", str(repo), "commit", "--quiet", "-m", message)
     run("-C", str(repo), "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
-
-
-def _location(source: Source) -> str:
-    return str(source.path) if isinstance(source, LocalFolder) else source.url
