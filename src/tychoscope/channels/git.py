@@ -9,18 +9,21 @@ Lines that the copy cannot date can still accept but are not taken as
 received. That covers lines older than the history of the copy, lines of
 a file blame cannot read, and, rarely, lines from the first commit of a
 repository whose whole history fits in the copy.
+
+Publishing side: see ``publication``.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import date, datetime, timedelta, timezone
 
 from ..addons import AddonContext
 from ..core.ledger import Signals
 from ..git import Git, GitError
 from .answers import CommitMessage, WrittenLine, read_answers
+from .publication import publish
 
 # What git grep looks for; the answers module decides what counts.
 ID_SEARCH = "TYC-[0-9]{4}"
@@ -38,6 +41,10 @@ class GitChannel:
         git = Git.find().without_user_settings()
         root = str(context.root)
         return read_answers(_lines_with_ids(git, root), _commit_messages(git, root), context.today)
+
+    def publish(self, context: AddonContext, files: Mapping[str, str]) -> None:
+        """Publish the files where only the team can read them; see ``publication``."""
+        publish(context, files)
 
 
 def _commit_messages(git: Git, root: str) -> list[CommitMessage]:

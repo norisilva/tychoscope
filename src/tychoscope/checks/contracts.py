@@ -39,7 +39,7 @@ from typing import Any
 from ..addons import AddonContext
 from ..core.findings import Category, Finding, Severity
 from .imports import ImportGraph, scan_imports
-from .settings import CheckSettingsError, folders, is_list, refuse_unknown
+from ..addon_settings import AddonSettingsError, folders, is_list, refuse_unknown
 
 RULE_PREFIX = "contracts."
 UNREADABLE_RULE = "unreadable"
@@ -58,7 +58,7 @@ KIND_KEYS = {
 }
 
 
-class ContractSettingsError(CheckSettingsError):
+class ContractSettingsError(AddonSettingsError):
     """The contract settings cannot be used, and the message says where."""
 
 

@@ -152,8 +152,8 @@ def _target(name: str, fields: object, base_dir: Path) -> Target:
     channel = _channel(fields.get("channel", DEFAULT_CHANNEL), f"{where}.channel")
     return Target(
         name=name,
-        source=_source(fields.get("source"), base_dir, f"{where}.source"),
-        branch=_branch(fields.get("branch"), f"{where}.branch"),
+        source=parse_source(fields.get("source"), base_dir, f"{where}.source"),
+        branch=parse_branch(fields.get("branch"), f"{where}.branch"),
         checks=checks,
         channel=channel,
         settings=_settings(fields.get("settings", {}), {*checks, channel}, f"{where}.settings"),
@@ -192,7 +192,8 @@ def _text(value: object, where: str) -> str:
     return value
 
 
-def _source(value: object, base_dir: Path, where: str) -> Source:
+def parse_source(value: object, base_dir: Path, where: str) -> Source:
+    """Read a git URL or a folder, refusing what could leak a secret or run a command."""
     text = _text(value, where)
     if text.startswith("-"):
         raise ConfigError(f"{where}: must not start with '-', which git would read as an option")
@@ -228,7 +229,7 @@ def _check_host(host: str, where: str) -> None:
         raise ConfigError(f"{where}: the host must start with a letter or digit")
 
 
-def _branch(value: object, where: str) -> str:
+def parse_branch(value: object, where: str) -> str:
     branch = _text(value, where)
     if UNSAFE_BRANCH.search(branch):
         raise ConfigError(f"{where}: must not start with '-' or hold spaces or control characters")

@@ -45,7 +45,7 @@ from bandit.core import manager as bandit_manager
 from ..addons import AddonContext
 from ..core.findings import Category, Finding, Severity
 from .files import python_files
-from .settings import CheckSettingsError, folders, is_list, refuse_unknown
+from ..addon_settings import AddonSettingsError, folders, is_list, refuse_unknown
 
 RULE_PREFIX = "bandit."
 UNREADABLE_RULE = f"{RULE_PREFIX}unreadable"
@@ -61,7 +61,7 @@ HIDDEN = "'***'"
 BROKEN_TEST = re.compile(r"Bandit internal error running: (?P<test>\w+) on file (?P<file>.+?) at line (?P<line>\d+): ")
 
 
-class BanditSettingsError(CheckSettingsError):
+class BanditSettingsError(AddonSettingsError):
     """The bandit settings cannot be used, and the message says where."""
 
 

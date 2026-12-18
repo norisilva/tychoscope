@@ -26,6 +26,9 @@ classifiers = [
 bandit = "tychoscope.checks.security:BanditCheck"
 contracts = "tychoscope.checks.contracts:ContractsCheck"
 
+[project.entry-points."tychoscope.channels"]
+git = "tychoscope.channels.git:GitChannel"
+
 [dependency-groups]
 dev = ["pytest>=8"]
 

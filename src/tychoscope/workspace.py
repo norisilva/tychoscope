@@ -64,12 +64,23 @@ def working_copy(
         git = Git.find().for_remote()
     except GitError as error:
         raise WorkspaceError(str(error)) from error
-    folder = Path(tempfile.mkdtemp(prefix="tychoscope-", dir=temp_root))
-    try:
+    with temporary_folder(temp_root) as folder:
         root = folder / "copy"
         since = datetime.combine(today - timedelta(days=HISTORY_DAYS), datetime.min.time(), UTC)
         head = _clone(git, source, branch, since, root)
         yield WorkingCopy(root=root, head=head)
+
+
+@contextmanager
+def temporary_folder(temp_root: Path | None = None) -> Iterator[Path]:
+    """A new empty folder, removed when the block ends, also with an error.
+
+    If it cannot be removed, the error that ended the block is kept and
+    carries a note; with no such error, a ``WorkspaceError`` says so.
+    """
+    folder = Path(tempfile.mkdtemp(prefix="tychoscope-", dir=temp_root))
+    try:
+        yield folder
     except BaseException as error:
         try:
             _remove(folder)

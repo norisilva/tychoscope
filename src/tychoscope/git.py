@@ -75,6 +75,10 @@ class Git:
             return self
         return Git(self.executable, {**self.environment, "GIT_SSH_COMMAND": BATCH_SSH_COMMAND})
 
+    def with_environment(self, variables: Mapping[str, str]) -> Git:
+        """The same git, with these variables added to its environment."""
+        return Git(self.executable, {**self.environment, **variables})
+
     def without_user_settings(self) -> Git:
         """The same git, blind to the settings of the user and the machine.
 

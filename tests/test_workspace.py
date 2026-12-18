@@ -251,3 +251,12 @@ def test_read_only_files_are_removed(work):
 def test_only_removals_are_retried():
     with pytest.raises(OSError, match="not a removal"):
         workspace._make_writable_and_retry(os.open, ".", OSError("not a removal"))
+
+
+def test_a_temporary_folder_is_removed_at_the_end_and_after_an_error(work):
+    with workspace.temporary_folder(work) as folder:
+        (folder / "file").write_text("x", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        with workspace.temporary_folder(work) as folder:
+            raise RuntimeError("stop")
+    assert list(work.iterdir()) == []
