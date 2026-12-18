@@ -10,6 +10,8 @@ from datetime import date, timedelta
 
 import pytest
 
+from tests.git_samples import commit, git, new_repository, plain_git_settings  # noqa: F401 (fixture)
+from tychoscope import git as git_tool
 from tychoscope import workspace
 from tychoscope.config import GitUrl, LocalFolder
 from tychoscope.workspace import HISTORY_DAYS, WorkspaceError, working_copy
@@ -22,34 +24,6 @@ RECENT = date(2026, 12, 10)
 RECENT_ON_DEV = date(2026, 12, 12)
 
 
-def git(folder, *args, when=None):
-    env = dict(os.environ)
-    if when is not None:
-        stamp = f"{when.isoformat()}T12:00:00+0000"
-        env.update(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
-    settings = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
-    result = subprocess.run(
-        ["git", *settings, "-C", str(folder), *args],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return result.stdout.strip()
-
-
-def commit(folder, name, when):
-    (folder / name).write_text(f"# {name}\n", encoding="utf-8")
-    git(folder, "add", name)
-    git(folder, "commit", "-q", "-m", f"add {name}", when=when)
-
-
-def new_repository(folder):
-    folder.mkdir()
-    git(folder, "init", "-q", "-b", "main")
-    return folder
-
-
 @pytest.fixture
 def origin(tmp_path):
     repository = new_repository(tmp_path / "origin")
@@ -59,18 +33,6 @@ def origin(tmp_path):
     commit(repository, "dev_only.py", RECENT_ON_DEV)
     git(repository, "switch", "-q", "main")
     return repository
-
-
-@pytest.fixture(autouse=True)
-def plain_git_settings(tmp_path_factory, monkeypatch):
-    """Keep the machine's own git settings out of the tests."""
-    empty = tmp_path_factory.mktemp("gitconfig") / "empty"
-    empty.write_text("", encoding="utf-8")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.delenv("GIT_SSH", raising=False)
-    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
-    return empty
 
 
 @pytest.fixture
@@ -87,11 +49,14 @@ def subjects(root):
 def test_the_window_holds_the_last_thirty_days(tmp_path, work):
     assert HISTORY_DAYS == 30
     repository = new_repository(tmp_path / "edges")
+    commit(repository, "long_ago.py", TODAY - timedelta(days=40))
     commit(repository, "outside.py", TODAY - timedelta(days=31))
     commit(repository, "inside.py", TODAY - timedelta(days=29))
     commit(repository, "latest.py", TODAY - timedelta(days=2))
     with working_copy(LocalFolder(repository), "main", TODAY, temp_root=work) as copy:
-        assert subjects(copy.root) == ["add latest.py", "add inside.py"]
+        # The commit right before the window comes too, so the first commit
+        # of the window has a parent and its changes can be told apart.
+        assert subjects(copy.root) == ["add latest.py", "add inside.py", "add outside.py"]
 
 
 @pytest.mark.parametrize("kind", ["url", "folder"])
@@ -100,7 +65,7 @@ def test_the_copy_has_the_branch_and_only_recent_history(origin, work, kind):
     with working_copy(source, "main", TODAY, temp_root=work) as copy:
         assert sorted(path.name for path in copy.root.glob("*.py")) == ["old.py", "recent.py"]
         assert copy.head == git(origin, "rev-parse", "main")
-        assert subjects(copy.root) == ["add recent.py"]
+        assert subjects(copy.root) == ["add recent.py", "add old.py"]
 
 
 def test_the_configured_branch_is_used(origin, work):
@@ -164,7 +129,7 @@ def test_a_folder_that_is_not_a_repository_is_reported(tmp_path, work):
 
 
 def test_missing_git_is_reported(origin, work, monkeypatch):
-    monkeypatch.setattr(workspace.shutil, "which", lambda name: None)
+    monkeypatch.setattr(git_tool.shutil, "which", lambda name: None)
     with pytest.raises(WorkspaceError, match="git was not found"):
         with working_copy(LocalFolder(origin), "main", TODAY, temp_root=work):
             pytest.fail("the block must not run without a copy")
@@ -172,13 +137,13 @@ def test_missing_git_is_reported(origin, work, monkeypatch):
 
 def spy_on_git(monkeypatch):
     calls = []
-    real_run = workspace.subprocess.run
+    real_run = subprocess.run
 
     def spy(args, **options):
         calls.append((args, options))
         return real_run(args, **options)
 
-    monkeypatch.setattr(workspace.subprocess, "run", spy)
+    monkeypatch.setattr(subprocess, "run", spy)
     return calls
 
 
@@ -228,7 +193,7 @@ def test_a_git_that_takes_too_long_is_reported(monkeypatch, origin, work):
     def too_slow(args, **options):
         raise subprocess.TimeoutExpired(args, options["timeout"])
 
-    monkeypatch.setattr(workspace.subprocess, "run", too_slow)
+    monkeypatch.setattr(subprocess, "run", too_slow)
     with pytest.raises(WorkspaceError, match="seconds"):
         with working_copy(LocalFolder(origin), "main", TODAY, temp_root=work):
             pytest.fail("the block must not run without a copy")

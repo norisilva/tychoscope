@@ -21,15 +21,17 @@ No CI, no server, no paid service by default: git is the default channel between
 
 ## The findings loop
 
-The team can be people, AI agents or both: the loop is the same. Every finding has a stable id, such as `TYC-0042`, that does not change when the code moves around. Through the default git channel, the team answers in its own repository, and Tychoscope reads the answers on the next run:
+The team can be people, AI agents or both: the loop is the same. Every finding has a stable id, `TYC-` and four or more digits, that does not change when the code moves around. Through the default git channel, the team answers in its own repository, and Tychoscope reads the answers on the next run:
 
 | The team writes | Tychoscope marks the finding as |
 |---|---|
-| The id in a commit or a story | received |
-| `tychoscope: accept TYC-0042 until 2027-03-01 because <reason>` | accepted, until that date |
+| The id in a commit message or in any text file of the branch, such as a story | received |
+| `tychoscope: accept TYC-NNNN until YYYY-MM-DD because <reason>`, on a line of a text file of the branch | accepted, until that date |
 | A fix | fixed, confirmed by the code itself, not by anyone's word |
 
-A finding that comes back is marked reopened. Tychoscope never tells anyone to run anything: it informs, and the team decides.
+A finding that comes back is marked reopened, and only an answer written after the fix makes it received again. An acceptance counts only in a file, where the owner can see it and remove it. When it ends, the finding goes back to open, unless the team also named the id somewhere else. An acceptance with no valid date or no reason does not count, and the report says why. To explain the marker in your own documents, write `TYC-NNNN`, as above, which names no finding.
+
+Tychoscope never tells anyone to run anything: it informs, and the team decides.
 
 ## Add-ons
 

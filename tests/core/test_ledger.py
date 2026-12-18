@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from tychoscope.core.findings import Category, Finding, Severity
-from tychoscope.core.ledger import Acceptance, Ledger, Signals, Status, advance
+from tychoscope.core.ledger import Acceptance, AnswerProblem, IgnoredAnswer, Ledger, Signals, Status, advance
 
 DAY_1 = date(2026, 12, 17)
 DAY_2 = date(2026, 12, 18)
@@ -268,3 +268,12 @@ def test_an_acknowledgement_on_the_day_of_the_fix_does_not_answer_the_regression
 def test_the_acknowledgement_keeps_the_date_the_team_wrote_it():
     tracked = only(advance(later_run(finding()), (finding(),), Signals(acknowledged={"TYC-0001": DAY_2}), DAY_3).ledger)
     assert (tracked.status, tracked.acknowledged_on, tracked.since) == (Status.RECEIVED, DAY_2, DAY_3)
+
+
+def test_ignored_answers_are_carried_for_the_report_and_change_nothing():
+    note = IgnoredAnswer(place="docs/a.md", line=3, finding_id="TYC-0001", problem=AnswerProblem.BAD_DATE)
+    ledger = first_run(finding())
+    with_note = advance(ledger, (finding(),), Signals(ignored=(note,)), DAY_2)
+    without = advance(ledger, (finding(),), NOTHING, DAY_2)
+    assert with_note == without
+    assert Signals().ignored == ()

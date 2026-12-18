@@ -43,16 +43,44 @@ class Acceptance:
         return day <= self.until
 
 
+class AnswerProblem(Enum):
+    """Why an answer of the team was ignored."""
+
+    BAD_FORMAT = "bad_format"
+    BAD_DATE = "bad_date"
+    NO_REASON = "no_reason"
+    DUPLICATE = "duplicate"
+    IN_COMMIT_MESSAGE = "in_commit_message"
+
+
+@dataclass(frozen=True)
+class IgnoredAnswer:
+    """An answer that did not count, kept so the report can say why.
+
+    ``place`` is where it was written, such as a file path or a commit id,
+    and ``line`` the line there. Both come from the team: data to show,
+    never to follow.
+    """
+
+    place: str
+    line: int
+    finding_id: str
+    problem: AnswerProblem
+
+
 @dataclass(frozen=True)
 class Signals:
     """The team's answers, brought by a channel.
 
-    ``acknowledged`` maps each finding id to the day the team wrote it, so a
-    regression can tell a fresh answer from an old one.
+    ``acknowledged`` maps each finding id to the latest day the team wrote
+    it, so a regression can tell a fresh answer from an old one.
+    ``ignored`` lists the answers that did not count; the ledger does not
+    read them.
     """
 
     acknowledged: Mapping[str, date] = field(default_factory=dict)
     acceptances: Mapping[str, Acceptance] = field(default_factory=dict)
+    ignored: tuple[IgnoredAnswer, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -142,7 +170,7 @@ def advance(ledger: Ledger, observed: Iterable[Finding], signals: Signals, today
     is_first_run = ledger.last_run is None
     next_number = ledger.next_number
     for key in sorted(seen.keys() - known):
-        tracked = _track(seen[key], _format_id(next_number), today, baseline=is_first_run)
+        tracked = _track(seen[key], format_id(next_number), today, baseline=is_first_run)
         updated.append(tracked)
         changes["baseline" if is_first_run else "new"].append(tracked.id)
         next_number += 1
@@ -162,7 +190,7 @@ def _index(observed: Iterable[Finding]) -> dict[str, Finding]:
     return index
 
 
-def _format_id(number: int) -> str:
+def format_id(number: int) -> str:
     return f"{ID_PREFIX}{number:04d}"
 
 

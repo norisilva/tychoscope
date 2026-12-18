@@ -21,15 +21,17 @@ Sem CI, sem servidor e sem serviço pago de fábrica: o git é o canal padrão e
 
 ## O ciclo dos achados
 
-O time pode ser de pessoas, de agentes de IA ou dos dois: o ciclo é o mesmo. Cada achado tem um id que não muda, como `TYC-0042`, mesmo quando o código muda de lugar. Pelo canal git, o padrão, o time responde no próprio repositório, e o Tychoscope lê as respostas na rodada seguinte:
+O time pode ser de pessoas, de agentes de IA ou dos dois: o ciclo é o mesmo. Cada achado tem um id que não muda, `TYC-` e quatro ou mais dígitos, mesmo quando o código muda de lugar. Pelo canal git, o padrão, o time responde no próprio repositório, e o Tychoscope lê as respostas na rodada seguinte:
 
 | O time escreve | O Tychoscope marca o achado como |
 |---|---|
-| O id num commit ou numa história | recebido |
-| `tychoscope: accept TYC-0042 until 2027-03-01 because <motivo>` | aceito, até essa data |
+| O id numa mensagem de commit ou em qualquer arquivo de texto da branch, como uma história | recebido |
+| `tychoscope: accept TYC-NNNN until AAAA-MM-DD because <motivo>`, numa linha de um arquivo de texto da branch | aceito, até essa data |
 | Uma correção | corrigido, conferido pelo próprio código, não pela palavra de ninguém |
 
-O achado que volta é marcado como reaberto. O Tychoscope nunca manda ninguém executar nada: ele informa, e quem decide é o time.
+O achado que volta é marcado como reaberto, e só uma resposta escrita depois da correção o deixa recebido de novo. O aceite só vale num arquivo, onde o dono pode ver e apagar. Quando vence, o achado volta a aberto, a não ser que o time também tenha citado o id em outro lugar. Aceite sem data válida ou sem motivo não vale, e o relatório diz por quê. Para explicar a marca nos seus próprios documentos, escreva `TYC-NNNN`, como acima, que não aponta para nenhum achado.
+
+O Tychoscope nunca manda ninguém executar nada: ele informa, e quem decide é o time.
 
 ## Add-ons
 
