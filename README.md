@@ -29,7 +29,7 @@ The team can be people, AI agents or both: the loop is the same. Every finding h
 | `tychoscope: accept TYC-NNNN until YYYY-MM-DD because <reason>`, on a line of a text file of the branch | accepted, until that date |
 | A fix | fixed, confirmed by the code itself, not by anyone's word |
 
-A finding that comes back is marked reopened, and only an answer written after the fix makes it received again. An acceptance counts only in a file, where the owner can see it and remove it. When it ends, the finding goes back to open, unless the team also named the id somewhere else. An acceptance with no valid date or no reason does not count, and the report says why. To explain the marker in your own documents, write `TYC-NNNN`, as above, which names no finding.
+A finding that comes back is marked reopened, and only an answer written after the fix makes it received again. An acceptance counts only in a file, where the owner can see it and remove it. When it ends, the finding goes back to open, unless the team also named the id somewhere else. An acceptance with no valid date or no reason does not count, and the report says why; its line does not count as received either. To explain the marker in your own documents, write `TYC-NNNN`, as above, which names no finding.
 
 Tychoscope never tells anyone to run anything: it informs, and the team decides.
 
@@ -80,7 +80,47 @@ The nightly run is `run --if-changed`: a target with no new commit is skipped, u
 
 A report that cannot be delivered stops nothing: the next night tries again. Its changes then show only in the state of each finding, not in the list of changes. Only one run of a target happens at a time; a second one is skipped.
 
-Each target's ledger, and the log of every run, are kept on the machine: in `%LOCALAPPDATA%\Tychoscope` on Windows, or the folder given with `--state-dir`. The exit code is 0 when every target ran or was skipped, 1 when one failed, and 2 for a mistake in the configuration or the command.
+Each target's ledger, and the log of every run, are kept on the machine: in `%LOCALAPPDATA%\Tychoscope` on Windows, or the folder given with `--state-dir`. To move to another machine, copy that folder. If it is lost, Tychoscope refuses to replace the published ledger with one started afresh, which would give its ids to other findings: copy the published `ledger.json` into `<state folder>/<target>/ledger.json` and run again. The same refusal stops a published ledger edited by hand; put back the one Tychoscope wrote.
+
+The exit code is 0 when every target ran completely or was skipped; 1 when a target, a check or the delivery of a report failed; and 2 for a mistake in the configuration or the command, such as a check that is not installed.
+
+### Settings of the built-in add-ons
+
+Each add-on reads its own table, `[targets.<name>.settings.<add-on>]`. An unknown key is refused, so a typo never turns a setting off.
+
+```toml
+[targets.my-app.settings.bandit]
+exclude = ["tests", "docs"]   # folders, relative to the repository
+skip = ["B101"]               # bandit test ids
+min_confidence = "medium"     # low, medium or high; low by default
+honor_nosec = false           # "# nosec" marks are ignored by default
+
+[targets.my-app.settings.contracts]
+source_roots = ["src"]        # where module names start, as in a src layout
+exclude = ["tests"]
+
+[[targets.my-app.settings.contracts.rules]]
+id = "C1"
+name = "the core does not import the adapters"
+kind = "forbidden"            # modules under "from" must not import anything under "to"
+from = ["my_app.core"]        # ["*"] means every module of the repository
+except_from = []              # optional
+to = ["my_app.adapters"]
+severity = "medium"           # low, medium or high; medium by default
+absent_ok = []                # names that may not exist yet; any other missing name is a mistake
+
+[[targets.my-app.settings.contracts.rules]]
+id = "C2"
+name = "the apps do not import each other"
+kind = "independent"          # none of the modules may import another of them
+modules = ["my_app.web", "my_app.cli"]
+
+[targets.my-app.settings.git]
+repository = "git@github.com:me/tychoscope-reports.git"   # optional, as above
+branch = "tychoscope"         # the branch the report goes to; "tychoscope" by default
+```
+
+A name such as `my_app.core` covers that module and everything under it. A contract that is broken jumps the queue, whatever its severity.
 
 ## Add-ons
 

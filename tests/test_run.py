@@ -14,6 +14,7 @@ from datetime import date, timedelta
 import pytest
 
 from tests.git_samples import git, new_repository, plain_git_settings, write_and_commit  # noqa: F401 (fixture)
+from tychoscope.addon_settings import AddonSettingsError
 from tychoscope.addons import AddonError
 from tychoscope.channels.publication import PublishError
 from tychoscope.config import LocalFolder, ReportSettings, Target
@@ -418,3 +419,54 @@ def test_the_reason_of_a_failure_is_shown_as_plain_text(world, monkeypatch):
     assert outcome.outcome is Outcome.FAILED
     assert "\x1b" not in outcome.reason and "\n" not in outcome.reason
     assert "red" in outcome.reason
+
+
+# What the console can say about a failure, and what stays in the log
+
+
+def tracebacks(caplog):
+    return [record for record in caplog.records if record.exc_info]
+
+
+def test_a_check_that_cannot_start_says_why_on_the_console(world, caplog):
+    del world.checks["bandit"]
+    with caplog.at_level(logging.ERROR):
+        outcome = world.run()
+    assert outcome.notes == ("bandit: no add-on named 'bandit'",)
+    assert tracebacks(caplog) == []
+
+
+def test_a_check_with_wrong_settings_says_why_on_the_console(world):
+    world.checks["bandit"] = FixedCheck(error=AddonSettingsError("settings.bandit.skip: must be a list"))
+    assert world.run().notes == ("bandit: settings.bandit.skip: must be a list",)
+
+
+def test_a_check_that_breaks_keeps_its_reason_in_the_log_only(world, caplog):
+    world.checks["bandit"] = FixedCheck(error=RuntimeError(SECRET_REASON))
+    with caplog.at_level(logging.ERROR):
+        outcome = world.run()
+    assert outcome.notes == ("bandit: failed; see the log",)
+    assert len(tracebacks(caplog)) == 1
+
+
+def test_a_refused_report_says_why_on_the_console_without_a_traceback(world, caplog):
+    world.channel.publish_error = PublishError("the destination might be public")
+    with caplog.at_level(logging.ERROR):
+        outcome = world.run()
+    assert outcome.notes == ("not published: the destination might be public",)
+    assert tracebacks(caplog) == []
+
+
+def test_a_report_lost_to_an_unexpected_error_points_to_the_log(world, caplog):
+    world.channel.publish_error = RuntimeError("broken add-on")
+    with caplog.at_level(logging.ERROR):
+        outcome = world.run()
+    assert outcome.notes == ("not published: unexpected error; see the log",)
+    assert len(tracebacks(caplog)) == 1
+
+
+def test_a_skipped_target_is_not_logged_twice(world, caplog):
+    world.run()
+    with caplog.at_level(logging.INFO):
+        world.run(only_if_changed=True)
+    assert "skipped" not in caplog.text

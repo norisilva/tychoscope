@@ -25,15 +25,19 @@ run.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..addon_settings import AddonSettingsError, refuse_unknown
-from ..addons import AddonContext
+from ..addons import AddonContext, PublishError
 from ..config import ConfigError, LocalFolder, Source, parse_branch, parse_source
+from ..core.document import InvalidDocument, ledger_from_document
+from ..core.ledger import continues
 from ..git import Git, GitError
+from ..report import LEDGER_FILE
 from ..workspace import WorkspaceError, source_location, temporary_folder
 from .visibility import Visibility, visibility
 
@@ -48,10 +52,6 @@ IDENTITY = {
     "GIT_COMMITTER_NAME": "Tychoscope",
     "GIT_COMMITTER_EMAIL": EMAIL,
 }
-
-
-class PublishError(Exception):
-    """The report could not be published; the run goes on without it."""
 
 
 class GitChannelSettingsError(AddonSettingsError, PublishError):
@@ -146,6 +146,7 @@ def _commit_and_push(
         run("init", "--quiet", f"--initial-branch={branch}", str(repo))
         run("-C", str(repo), "remote", "add", "origin", location)
     base = repo / destination.folder if destination.folder else repo
+    _check_continuity(base / LEDGER_FILE, files)
     base.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         (base / name).write_bytes(text.encode("utf-8"))
@@ -157,3 +158,22 @@ def _commit_and_push(
     message = f"Tychoscope report for {context.target.name}, {day}, at {commit}"
     run("-C", str(repo), "commit", "--quiet", "-m", message)
     run("-C", str(repo), "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+
+
+def _check_continuity(published: Path, files: Mapping[str, str]) -> None:
+    """Refuse a ledger that would reuse the ids of the published one.
+
+    That happens when the state kept on the machine was lost and a run
+    started afresh: the team's answers would then point at other findings.
+    """
+    if LEDGER_FILE not in files or not published.is_file():
+        return
+    try:
+        before = ledger_from_document(json.loads(published.read_text(encoding="utf-8")))
+    except (ValueError, InvalidDocument) as error:
+        raise PublishRefused(f"the published {LEDGER_FILE} cannot be read, so it is not replaced: {error}") from error
+    if not continues(before, ledger_from_document(json.loads(files[LEDGER_FILE]))):
+        raise PublishRefused(
+            f"this {LEDGER_FILE} does not continue the published one, so ids or history would be lost; the ledger kept on "
+            f"this machine was probably lost: put the published {LEDGER_FILE} back in the state folder"
+        )

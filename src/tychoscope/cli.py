@@ -8,8 +8,10 @@
 ``--if-changed`` it skips a target with nothing new (D20). ``schedule``
 sets up a nightly ``run --if-changed`` with the same configuration.
 
-Exit codes: 0 when every target ran or was skipped, 1 when one failed or
-the task could not be set up, 2 for a configuration or command mistake.
+Exit codes: 0 when every target ran completely or was skipped; 1 when a
+target, a check or the delivery of a report failed, or the task could not
+be set up; 2 for a mistake in the configuration or the command, such as
+an add-on that is not installed.
 """
 
 from __future__ import annotations
@@ -34,9 +36,10 @@ from .adapters.platform import (
     system_notifier,
     system_scheduler,
 )
-from .config import ConfigError, load_config
+from .addons import available_channels, available_checks
+from .config import Config, ConfigError, load_config
 from .notifier import Notifier
-from .run import Outcome, Services, describe, run_targets
+from .run import Services, describe, run_targets
 from .state import StateStore
 
 TASK_NAME = "Tychoscope"
@@ -68,7 +71,7 @@ def main(argv: Sequence[str] | None = None, *, machine: Machine | None = None) -
 
 
 def _run(arguments: argparse.Namespace, machine: Machine) -> int:
-    config = load_config(arguments.config)
+    config = _usable_config(arguments.config)
     targets = [config.target(name) for name in arguments.target] if arguments.target else list(config.targets)
     folder = arguments.state_dir or machine.state_folder()
     with _log_to(folder) as log:
@@ -77,12 +80,12 @@ def _run(arguments: argparse.Namespace, machine: Machine) -> int:
         for line in describe(outcomes):
             log.info("%s", line)
             _say(line)
-    return 1 if any(item.outcome is Outcome.FAILED for item in outcomes) else 0
+    return 0 if all(item.complete for item in outcomes) else 1
 
 
 def _schedule(arguments: argparse.Namespace, machine: Machine) -> int:
     config_path = arguments.config.resolve()
-    load_config(config_path)
+    _usable_config(config_path)
     command = [str(scheduled_python(machine.python)), "-m", "tychoscope", "run", "--config", str(config_path)]
     command.append("--if-changed")
     if arguments.state_dir:
@@ -104,6 +107,22 @@ def _unschedule(arguments: argparse.Namespace, machine: Machine) -> int:
         return 1
     _say(f"The task {TASK_NAME} was removed.")
     return 0
+
+
+def _usable_config(path: Path) -> Config:
+    """Read the configuration and refuse add-ons that are not installed:
+    a typo in a name is a mistake to fix, not a check that failed."""
+    config = load_config(path)
+    checks, channels = set(available_checks()), set(available_channels())
+    for target in config.targets:
+        missing = [name for name in target.checks if name not in checks]
+        missing += [target.channel] if target.channel not in channels else []
+        if missing:
+            raise ConfigError(
+                f"targets.{target.name}: no add-on installed named {', '.join(missing)}, so no target runs; "
+                f"installed checks: {', '.join(sorted(checks))}; channels: {', '.join(sorted(channels))}"
+            )
+    return config
 
 
 def _parser() -> argparse.ArgumentParser:

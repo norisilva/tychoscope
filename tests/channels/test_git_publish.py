@@ -3,6 +3,7 @@
 These tests build small git repositories on disk and need git installed.
 """
 
+import json
 import shutil
 import tempfile
 from datetime import date
@@ -16,12 +17,16 @@ from tychoscope.channels.git import GitChannel
 from tychoscope.channels.publication import GitChannelSettingsError, PublishError, PublishRefused
 from tychoscope.channels.visibility import Visibility
 from tychoscope.config import GitUrl, LocalFolder, Target
+from tychoscope.core.document import ledger_to_document
+from tychoscope.core.findings import Category, Finding, Severity
+from tychoscope.core.ledger import Ledger, Signals, advance
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
 TODAY = date(2026, 12, 18)
 HEAD = "0123456789abcdef0123456789abcdef01234567"
-FILES = {"report.md": "# Report\n", "ledger.json": "{}\n"}
+EMPTY_LEDGER = json.dumps(ledger_to_document(Ledger.empty())) + "\n"
+FILES = {"report.md": "# Report\n", "ledger.json": EMPTY_LEDGER}
 
 
 @pytest.fixture
@@ -75,7 +80,7 @@ def test_the_report_goes_to_an_orphan_branch_of_the_target(copy_root, target_rep
     main_before = git(target_repo, "rev-parse", "main")
     publish(copy_root, LocalFolder(target_repo))
     assert show(target_repo, "tychoscope", "report.md") == "# Report"
-    assert show(target_repo, "tychoscope", "ledger.json") == "{}"
+    assert show(target_repo, "tychoscope", "ledger.json") == EMPTY_LEDGER.strip()
     assert git(target_repo, "rev-list", "--count", "tychoscope") == "1"  # no parent: orphan
     assert git(target_repo, "ls-tree", "--name-only", "tychoscope").split() == ["ledger.json", "report.md"]
     assert git(target_repo, "rev-parse", "main") == main_before
@@ -83,7 +88,7 @@ def test_the_report_goes_to_an_orphan_branch_of_the_target(copy_root, target_rep
 
 def test_a_later_report_adds_a_commit_and_keeps_the_history(copy_root, target_repo):
     publish(copy_root, LocalFolder(target_repo))
-    publish(copy_root, LocalFolder(target_repo), files={"report.md": "# Report 2\n", "ledger.json": "{}\n"})
+    publish(copy_root, LocalFolder(target_repo), files={"report.md": "# Report 2\n", "ledger.json": EMPTY_LEDGER})
     assert git(target_repo, "rev-list", "--count", "tychoscope") == "2"
     assert show(target_repo, "tychoscope", "report.md") == "# Report 2"
 
@@ -259,5 +264,54 @@ def test_the_users_identity_in_the_settings_does_not_reach_the_commit(copy_root,
 def test_a_renamed_default_remote_does_not_break_a_later_publication(copy_root, target_repo, plain_git_settings):
     plain_git_settings.write_text("[clone]\n\tdefaultRemoteName = upstream\n", encoding="utf-8")
     publish(copy_root, LocalFolder(target_repo))
-    publish(copy_root, LocalFolder(target_repo), files={"report.md": "# Report 2\n", "ledger.json": "{}\n"})
+    publish(copy_root, LocalFolder(target_repo), files={"report.md": "# Report 2\n", "ledger.json": EMPTY_LEDGER})
     assert git(target_repo, "rev-list", "--count", "tychoscope") == "2"
+
+
+# The published ledger is never replaced by one that would reuse its ids
+
+
+def ledger_text(*fingerprints, before=None):
+    observed = [
+        Finding(rule="bandit.B1", fingerprint=print_, category=Category.SECURITY, severity=Severity.LOW,
+                path="app.py", line=1, message="m")
+        for print_ in fingerprints
+    ]
+    ledger = advance(before or Ledger.empty(), observed, Signals(), TODAY, checks={"bandit"}).ledger
+    return ledger, json.dumps(ledger_to_document(ledger)) + "\n"
+
+
+def test_a_ledger_that_continues_the_published_one_is_published(copy_root, target_repo):
+    first, text = ledger_text("one")
+    publish(copy_root, LocalFolder(target_repo), files={"ledger.json": text})
+    _, later = ledger_text("one", "two", before=first)
+    publish(copy_root, LocalFolder(target_repo), files={"ledger.json": later})
+    assert show(target_repo, "tychoscope", "ledger.json") == later.strip()
+
+
+def test_a_ledger_started_afresh_does_not_replace_the_published_one(copy_root, target_repo):
+    _, published = ledger_text("one", "two")
+    publish(copy_root, LocalFolder(target_repo), files={"report.md": "# 1\n", "ledger.json": published})
+    _, fresh = ledger_text("two")
+    with pytest.raises(PublishRefused, match="does not continue"):
+        publish(copy_root, LocalFolder(target_repo), files={"report.md": "# 2\n", "ledger.json": fresh})
+    assert show(target_repo, "tychoscope", "ledger.json") == published.strip()
+    assert show(target_repo, "tychoscope", "report.md") == "# 1"
+
+
+def test_a_published_ledger_that_cannot_be_read_is_not_replaced(copy_root, target_repo):
+    publish(copy_root, LocalFolder(target_repo), files={"ledger.json": "not json\n"})
+    with pytest.raises(PublishRefused, match="cannot be read"):
+        publish(copy_root, LocalFolder(target_repo))
+    assert show(target_repo, "tychoscope", "ledger.json") == "not json"
+
+
+def test_each_target_is_compared_with_its_own_published_ledger(copy_root, target_repo, tmp_path):
+    reports = new_repository(tmp_path / "reports")
+    write_and_commit(reports, {"README.md": "r\n"}, "start", TODAY)
+    settings = {"repository": str(reports)}
+    _, first = ledger_text("one", "two")
+    publish(copy_root, LocalFolder(target_repo), files={"ledger.json": first}, settings=settings, name="first")
+    _, second = ledger_text("other")
+    publish(copy_root, LocalFolder(target_repo), files={"ledger.json": second}, settings=settings, name="second")
+    assert show(reports, "tychoscope", "second/ledger.json") == second.strip()

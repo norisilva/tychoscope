@@ -210,3 +210,44 @@ def test_the_command_can_be_started_as_a_module():
         [sys.executable, "-m", "tychoscope", "--version"], capture_output=True, text=True, check=True,
     )
     assert result.stdout.strip() == f"tychoscope {__version__}"
+
+
+def test_a_check_or_channel_that_is_not_installed_is_a_configuration_mistake(setup, fake, capsys):
+    _, _, config = setup
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text.replace('checks = ["bandit"]', 'checks = ["bandit", "nosuchcheck"]'), encoding="utf-8")
+    assert run(fake, "run", "--config", str(config)) == 2
+    assert "nosuchcheck" in capsys.readouterr().err
+    assert not fake.state.exists()
+    assert run(fake, "schedule", "--config", str(config)) == 2
+    assert fake.scheduler.installed == []
+
+
+def test_a_failed_check_gives_exit_code_1_and_says_why(setup, fake, capsys):
+    _, _, config = setup
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text + '\n[targets.app.settings.bandit]\nskip = "B101"\n', encoding="utf-8")
+    assert run(fake, "run", "--config", str(config)) == 1
+    out = capsys.readouterr().out
+    assert "failed checks: bandit" in out
+    assert "  bandit: settings.bandit.skip" in out
+
+
+def test_a_report_not_delivered_gives_exit_code_1_and_says_why(setup, fake, capsys):
+    _, _, config = setup
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text + 'branch = "main"\n', encoding="utf-8")
+    capsys.readouterr()
+    assert run(fake, "run", "--config", str(config)) == 1
+    captured = capsys.readouterr()
+    assert "NOT published" in captured.out
+    assert "  not published: " in captured.out
+    assert "Traceback" not in captured.err
+
+
+def test_a_channel_that_is_not_installed_is_a_configuration_mistake(setup, fake, capsys):
+    _, _, config = setup
+    text = config.read_text(encoding="utf-8").replace('checks = ["bandit"]', 'checks = ["bandit"]\nchannel = "nosuchchannel"')
+    config.write_text(text.replace("settings.git", "settings.nosuchchannel"), encoding="utf-8")
+    assert run(fake, "run", "--config", str(config)) == 2
+    assert "nosuchchannel" in capsys.readouterr().err

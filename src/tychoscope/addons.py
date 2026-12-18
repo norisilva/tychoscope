@@ -40,6 +40,12 @@ class AddonError(Exception):
     """An add-on cannot be found or loaded, and the message says why."""
 
 
+class PublishError(Exception):
+    """A channel could not deliver the report. The run goes on without it,
+    and the message is shown on the console, as plain text: it should not
+    quote the target."""
+
+
 @dataclass(frozen=True)
 class AddonContext:
     """What an add-on receives for one run.
@@ -81,7 +87,9 @@ class Channel(Protocol):
 
         Never write to the working copy: it stays read-only. A channel that
         writes to git keeps its destination in its own settings and works
-        in a clone of its own.
+        in a clone of its own. Never replace a published ledger with one
+        that does not continue it (``core.ledger.continues``). Raise
+        ``PublishError`` for a delivery that failed or was refused.
         """
         ...
 

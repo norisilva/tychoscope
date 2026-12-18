@@ -26,7 +26,8 @@ from datetime import date
 from enum import Enum
 from pathlib import Path
 
-from .addons import AddonContext, AddonError, Channel, Check, load_channel, load_check
+from .addon_settings import AddonSettingsError
+from .addons import AddonContext, AddonError, Channel, Check, PublishError, load_channel, load_check
 from .config import Target
 from .core.findings import Finding
 from .core.freshness import LastRun, reason_to_run
@@ -82,6 +83,14 @@ class TargetRun:
     new: int = 0
     fixed: int = 0
     urgent: int = 0
+    notes: tuple[str, ...] = ()
+
+    @property
+    def complete(self) -> bool:
+        """Ran or skipped, with every check and the delivery done."""
+        if self.outcome is Outcome.DONE:
+            return self.published and not self.failed_checks
+        return self.outcome is Outcome.SKIPPED
 
 
 def run_targets(
@@ -126,7 +135,6 @@ def _run_held(target: Target, today: date, services: Services, *, only_if_change
     state = services.store.load(target.name)
     reason = _reason_to_run(target, state, today, services) if only_if_changed else ASKED
     if reason is None:
-        services.log.info("%s: skipped, nothing changed", target.name)
         return TargetRun(target.name, Outcome.SKIPPED, "nothing changed")
     services.log.info("%s: running, %s", target.name, reason)
     with working_copy(target.source, target.branch, today, temp_root=services.temp_root) as copy:
@@ -157,7 +165,7 @@ def _run_in_copy(target: Target, copy: WorkingCopy, state: TargetState, today: d
 
     channel = _channel(target, services)
     signals = _answers(target, channel, context(target.channel), services)
-    observed, failed = _observe(target, context, services)
+    observed, failed, notes = _observe(target, context, services)
     try:
         result = advance(state.ledger, observed, signals, today, checks=target.checks, failed=failed)
     except ValueError as error:
@@ -175,7 +183,8 @@ def _run_in_copy(target: Target, copy: WorkingCopy, state: TargetState, today: d
     files = report_files(summary, target.report)
     last = LastRun(copy.head, target.fingerprint(), services.version, today, complete=False)
     services.store.save(target.name, TargetState(result.ledger, last))
-    published = _publish(target, channel, context(target.channel), files, services)
+    delivery = _publish(target, channel, context(target.channel), files, services)
+    published = delivery is None
     if published and not failed:
         services.store.save(target.name, TargetState(result.ledger, replace(last, complete=True)))
     urgent = _alert(target, result, services)
@@ -188,6 +197,7 @@ def _run_in_copy(target: Target, copy: WorkingCopy, state: TargetState, today: d
         new=len(result.changes.new),
         fixed=len(result.changes.fixed),
         urgent=urgent,
+        notes=(*notes, *([] if published else [f"not published: {delivery}"])),
     )
 
 
@@ -210,18 +220,32 @@ def _observe(
     target: Target,
     context: Callable[[str], AddonContext],
     services: Services,
-) -> tuple[list[Finding], set[str]]:
+) -> tuple[list[Finding], set[str], list[str]]:
+    """Run each check on its own; return the findings, the checks that
+    failed, and what the console may say about them.
+
+    A check that cannot start, or whose settings are wrong, says why: the
+    message is Tychoscope's own. Any other failure may quote the code, so
+    its reason goes to the log only.
+    """
     observed: list[Finding] = []
     failed: set[str] = set()
+    notes: list[str] = []
     for name in target.checks:
         try:
             findings = _within_contract(name, services.load_check(name).run(context(name)))
+        except (AddonError, AddonSettingsError) as error:
+            message = as_data(str(error), REASON_LIMIT)
+            services.log.error("%s: the check %s cannot run: %s", target.name, name, message)
+            failed.add(name)
+            notes.append(f"{name}: {message}")
         except Exception:
             services.log.exception("%s: the check %s failed", target.name, name)
             failed.add(name)
+            notes.append(f"{name}: failed; see the log")
         else:
             observed.extend(findings)
-    return observed, failed
+    return observed, failed, notes
 
 
 def _within_contract(check: str, findings: Iterable[object]) -> list[Finding]:
@@ -255,13 +279,18 @@ def _publish(
     context: AddonContext,
     files: dict[str, str],
     services: Services,
-) -> bool:
+) -> str | None:
+    """Deliver the report; return why it was not delivered, or ``None``."""
     try:
         channel.publish(context, files)
+    except PublishError as error:
+        reason = as_data(str(error), REASON_LIMIT)
+        services.log.error("%s: the report was not delivered, the next run tries again: %s", target.name, reason)
+        return reason
     except Exception:
         services.log.exception("%s: the report was not delivered; the next run tries again", target.name)
-        return False
-    return True
+        return "unexpected error; see the log"
+    return None
 
 
 def _alert(target: Target, result: RunResult, services: Services) -> int:
@@ -290,4 +319,5 @@ def describe(outcomes: Sequence[TargetRun]) -> list[str]:
             parts.append(f"failed checks: {', '.join(item.failed_checks)}")
         parts.append("published" if item.published else "NOT published")
         lines.append(f"{item.target}: done ({item.reason}), {', '.join(parts)}")
+        lines += [f"  {note}" for note in item.notes]
     return lines

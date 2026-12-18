@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from tychoscope.core.findings import Category, Finding, Severity, check_of
-from tychoscope.core.ledger import Acceptance, AnswerProblem, IgnoredAnswer, Ledger, Signals, Status
+from tychoscope.core.ledger import Acceptance, AnswerProblem, IgnoredAnswer, Ledger, Signals, Status, continues
 from tychoscope.core.ledger import advance as ledger_advance
 
 DAY_1 = date(2026, 12, 17)
@@ -423,3 +423,69 @@ def test_an_acceptance_ends_on_its_date_for_a_check_no_longer_run():
     result = advance(ledger, (), accepted, DAY_3, checks={"contracts"})
     assert only(result.ledger).status is Status.OPEN
     assert result.changes.unchecked == ()
+
+
+# A ledger that is published must never be replaced by one that reuses its ids
+
+
+def test_a_later_run_continues_the_published_ledger():
+    published = first_run(finding("one"))
+    later = advance(published, [finding("one"), finding("two")], NOTHING, DAY_2).ledger
+    assert continues(published, later)
+    assert continues(published, published)
+
+
+def test_anything_continues_a_ledger_never_published():
+    assert continues(Ledger.empty(), first_run(finding("one")))
+
+
+def test_a_fresh_start_does_not_continue_the_published_ledger():
+    published = first_run(finding("one"), finding("two"))
+    fresh = first_run(finding("two"))
+    assert not continues(published, fresh)
+
+
+def test_the_same_ids_for_other_findings_do_not_continue():
+    published = first_run(finding("one"))
+    other = first_run(finding("other"))
+    assert not continues(published, other)
+
+
+def test_a_ledger_that_would_give_out_a_published_id_again_does_not_continue():
+    published = advance(first_run(finding("one")), [finding("one"), finding("two")], NOTHING, DAY_2).ledger
+    behind = Ledger(findings=published.findings, next_number=2, last_run=DAY_2)
+    assert not continues(published, behind)
+
+
+def test_a_fresh_start_with_the_same_findings_in_the_same_order_does_not_continue():
+    published = later_run(finding("one"), finding("two"))
+    fresh = advance(Ledger.empty(), [finding("one"), finding("two")], NOTHING, DAY_2).ledger
+    assert [tracked.id for tracked in fresh.findings] == [tracked.id for tracked in published.findings]
+    assert not continues(published, fresh)
+
+
+def test_a_ledger_dated_before_the_published_one_does_not_continue():
+    published = later_run(finding("one"))
+    older = Ledger(findings=published.findings, next_number=published.next_number, last_run=DAY_1)
+    assert not continues(published, older)
+
+
+def test_a_fresh_baseline_on_a_later_day_does_not_continue():
+    published = first_run(finding("one"))
+    fresh = advance(Ledger.empty(), [finding("one")], NOTHING, DAY_2).ledger
+    assert not continues(published, fresh)
+
+
+def test_an_inherited_finding_that_comes_back_still_continues():
+    inherited = first_run(finding("one"))
+    fixed = advance(inherited, [], NOTHING, DAY_2).ledger
+    back = advance(fixed, [finding("one")], NOTHING, DAY_3).ledger
+    assert only(back).status is Status.REOPENED and not only(back).baseline
+    assert continues(fixed, back)
+
+
+def test_a_new_finding_turned_inherited_on_the_same_day_does_not_continue():
+    published = later_run(finding("one"))
+    fresh = advance(Ledger.empty(), [finding("one")], NOTHING, DAY_2).ledger
+    assert only(fresh).first_seen == only(published).first_seen
+    assert not continues(published, fresh)

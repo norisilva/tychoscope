@@ -29,7 +29,7 @@ O time pode ser de pessoas, de agentes de IA ou dos dois: o ciclo é o mesmo. Ca
 | `tychoscope: accept TYC-NNNN until AAAA-MM-DD because <motivo>`, numa linha de um arquivo de texto da branch | aceito, até essa data |
 | Uma correção | corrigido, conferido pelo próprio código, não pela palavra de ninguém |
 
-O achado que volta é marcado como reaberto, e só uma resposta escrita depois da correção o deixa recebido de novo. O aceite só vale num arquivo, onde o dono pode ver e apagar. Quando vence, o achado volta a aberto, a não ser que o time também tenha citado o id em outro lugar. Aceite sem data válida ou sem motivo não vale, e o relatório diz por quê. Para explicar a marca nos seus próprios documentos, escreva `TYC-NNNN`, como acima, que não aponta para nenhum achado.
+O achado que volta é marcado como reaberto, e só uma resposta escrita depois da correção o deixa recebido de novo. O aceite só vale num arquivo, onde o dono pode ver e apagar. Quando vence, o achado volta a aberto, a não ser que o time também tenha citado o id em outro lugar. Aceite sem data válida ou sem motivo não vale, e o relatório diz por quê; a linha dele também não conta como recebido. Para explicar a marca nos seus próprios documentos, escreva `TYC-NNNN`, como acima, que não aponta para nenhum achado.
 
 O Tychoscope nunca manda ninguém executar nada: ele informa, e quem decide é o time.
 
@@ -80,7 +80,47 @@ A rodada da noite é o `run --if-changed`: o alvo sem commit novo é pulado, a n
 
 Um relatório que não pôde ser entregue não para nada: a noite seguinte tenta de novo. As mudanças dele aparecem então só no estado de cada achado, não na lista de mudanças. Só uma rodada de cada alvo acontece por vez; uma segunda é pulada.
 
-O ledger de cada alvo e o log de cada rodada ficam na máquina: em `%LOCALAPPDATA%\Tychoscope` no Windows, ou na pasta dada com `--state-dir`. O código de saída é 0 quando todos os alvos rodaram ou foram pulados, 1 quando algum falhou e 2 para um erro na configuração ou no comando.
+O ledger de cada alvo e o log de cada rodada ficam na máquina: em `%LOCALAPPDATA%\Tychoscope` no Windows, ou na pasta dada com `--state-dir`. Para mudar de máquina, copie essa pasta. Se ela se perder, o Tychoscope se recusa a trocar o ledger publicado por um recomeçado, que daria os ids dele a outros achados: copie o `ledger.json` publicado para `<pasta de estado>/<alvo>/ledger.json` e rode de novo. A mesma recusa vale para um ledger publicado editado à mão; volte o que o Tychoscope escreveu.
+
+O código de saída é 0 quando todos os alvos rodaram por inteiro ou foram pulados; 1 quando um alvo, uma conferência ou a entrega de um relatório falhou; e 2 para um erro na configuração ou no comando, como uma conferência que não está instalada.
+
+### Configurações dos add-ons de fábrica
+
+Cada add-on lê a própria tabela, `[targets.<nome>.settings.<add-on>]`. Chave desconhecida é recusada, para um erro de digitação nunca desligar uma configuração.
+
+```toml
+[targets.meu-app.settings.bandit]
+exclude = ["tests", "docs"]   # pastas, a partir da raiz do repositório
+skip = ["B101"]               # ids de teste do bandit
+min_confidence = "medium"     # low, medium ou high; low de fábrica
+honor_nosec = false           # as marcas "# nosec" são ignoradas de fábrica
+
+[targets.meu-app.settings.contracts]
+source_roots = ["src"]        # onde os nomes de módulo começam, como num layout src
+exclude = ["tests"]
+
+[[targets.meu-app.settings.contracts.rules]]
+id = "C1"
+name = "o núcleo não importa os adaptadores"
+kind = "forbidden"            # módulos em "from" não podem importar nada em "to"
+from = ["meu_app.core"]       # ["*"] quer dizer todos os módulos do repositório
+except_from = []              # opcional
+to = ["meu_app.adapters"]
+severity = "medium"           # low, medium ou high; medium de fábrica
+absent_ok = []                # nomes que podem ainda não existir; outro nome ausente é erro
+
+[[targets.meu-app.settings.contracts.rules]]
+id = "C2"
+name = "os apps não importam uns aos outros"
+kind = "independent"          # nenhum dos módulos pode importar outro deles
+modules = ["meu_app.web", "meu_app.cli"]
+
+[targets.meu-app.settings.git]
+repository = "git@github.com:eu/tychoscope-relatorios.git"  # opcional, como acima
+branch = "tychoscope"         # a branch para onde vai o relatório; "tychoscope" de fábrica
+```
+
+Um nome como `meu_app.core` cobre esse módulo e tudo abaixo dele. Contrato quebrado passa na frente, qualquer que seja a gravidade.
 
 ## Add-ons
 

@@ -244,6 +244,34 @@ def _index(observed: Iterable[Finding]) -> dict[str, Finding]:
     return index
 
 
+def continues(published: Ledger, ledger: Ledger) -> bool:
+    """Whether ``ledger`` carries on from ``published``.
+
+    It does when it is not older, every published id still names the same
+    finding, first seen on the same day, and no published id can be given
+    out again. An inherited finding stops being inherited when it comes
+    back after a fix; the other way round never happens.
+
+    A ledger started afresh, for example after the kept state was lost,
+    does not continue: replacing the published one with it would lose the
+    history, or point the team's answers at other findings.
+    """
+    if published.last_run is not None and (ledger.last_run is None or ledger.last_run < published.last_run):
+        return False
+    now = {tracked.id: tracked for tracked in ledger.findings}
+    return ledger.next_number >= published.next_number and all(
+        _same_finding(before, now.get(before.id)) for before in published.findings
+    )
+
+
+def _same_finding(before: TrackedFinding, after: TrackedFinding | None) -> bool:
+    return (
+        after is not None
+        and (after.key, after.first_seen) == (before.key, before.first_seen)
+        and not (after.baseline and not before.baseline)
+    )
+
+
 def format_id(number: int) -> str:
     return f"{ID_PREFIX}{number:04d}"
 
