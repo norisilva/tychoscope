@@ -20,6 +20,9 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 
+[project.entry-points."tychoscope.checks"]
+contracts = "tychoscope.checks.contracts:ContractsCheck"
+
 [dependency-groups]
 dev = ["pytest>=8"]
 
