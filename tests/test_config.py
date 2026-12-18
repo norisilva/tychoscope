@@ -9,6 +9,7 @@ from tychoscope.config import (
     ConfigError,
     GitUrl,
     LocalFolder,
+    ReportSettings,
     UnsupportedConfig,
     load_config,
     parse_config,
@@ -254,3 +255,46 @@ def test_load_config_reads_utf8(tmp_path):
 def test_a_missing_config_file_is_a_config_error(tmp_path):
     with pytest.raises(ConfigError, match="tychoscope.toml"):
         load_config(tmp_path / "tychoscope.toml")
+
+
+# How the report is written
+
+
+def with_report(table):
+    return parse(MINIMAL + "\n[targets.kalmetra.report]\n" + table).target("kalmetra").report
+
+
+def test_the_report_is_in_english_with_accents_and_three_suggestions_by_default():
+    [target] = parse(MINIMAL).targets
+    assert target.report == ReportSettings(language="en", ascii_only=False, suggestions=3)
+
+
+def test_the_report_can_be_in_portuguese_without_accents():
+    report = with_report('language = "pt_BR"\nascii_only = true\nsuggestions = 5\n')
+    assert report == ReportSettings(language="pt_BR", ascii_only=True, suggestions=5)
+
+
+def test_no_suggestions_is_allowed():
+    assert with_report("suggestions = 0\n").suggestions == 0
+
+
+@pytest.mark.parametrize(
+    "table, message",
+    [
+        ('language = "fr"\n', "language"),
+        ("language = 1\n", "language"),
+        ('ascii_only = "yes"\n', "ascii_only"),
+        ("suggestions = -1\n", "suggestions"),
+        ("suggestions = true\n", "suggestions"),
+        ("suggestions = 1.5\n", "suggestions"),
+        ("colour = true\n", "unknown keys"),
+    ],
+)
+def test_report_mistakes_are_refused(table, message):
+    with pytest.raises(ConfigError, match=message):
+        with_report(table)
+
+
+def test_the_report_must_be_a_table():
+    with pytest.raises(ConfigError, match="report"):
+        parse(target_with(report='"pt_BR"'))

@@ -7,7 +7,8 @@ from datetime import date
 
 import pytest
 
-from tychoscope.channels.answers import CommitMessage, WrittenLine, as_data, read_answers
+from tychoscope.channels.answers import CommitMessage, WrittenLine, read_answers
+from tychoscope.text import as_data
 from tychoscope.core.ledger import Acceptance, AnswerProblem, IgnoredAnswer, Signals
 
 MONDAY = date(2026, 12, 14)
@@ -270,4 +271,4 @@ def test_a_reason_of_only_hidden_characters_is_no_reason():
 
 
 def test_as_data_keeps_ordinary_text_in_any_language():
-    assert as_data("  aguardando a correção   do fornecedor, 修复 ") == "aguardando a correção do fornecedor, 修复"
+    assert as_data("  aguardando a correção   do fornecedor, 修复 ", 200) == "aguardando a correção do fornecedor, 修复"

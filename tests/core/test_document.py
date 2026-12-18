@@ -12,7 +12,14 @@ from tychoscope.core.document import (
     ledger_to_document,
 )
 from tychoscope.core.findings import Category, Finding, Severity
-from tychoscope.core.ledger import Acceptance, Ledger, Signals, Status, advance
+from tychoscope.core.ledger import Acceptance, Ledger, Signals, Status
+from tychoscope.core.ledger import advance as ledger_advance
+
+
+def advance(ledger, observed, signals, today):
+    """Run the ledger with the one check of these tests."""
+    return ledger_advance(ledger, observed, signals, today, checks={"R"})
+
 
 
 def _finding(fingerprint, category=Category.SECURITY, severity=Severity.HIGH):
@@ -47,6 +54,12 @@ def _ledger_with_every_kind_of_entry():
 def test_round_trip_keeps_every_state_category_severity_and_text():
     ledger = _ledger_with_every_kind_of_entry()
     assert ledger_from_document(ledger_to_document(ledger)) == ledger
+
+
+def test_the_checks_that_have_run_round_trip():
+    ledger = _ledger_with_every_kind_of_entry()
+    assert ledger.checked == frozenset({"R"})
+    assert ledger_from_document(ledger_to_document(ledger)).checked == ledger.checked
 
 
 def test_the_empty_ledger_round_trips():
@@ -119,6 +132,11 @@ def test_duplicate_findings_under_two_ids_are_refused():
         lambda d: d.update(next_number="9"),
         lambda d: d.pop("findings"),
         lambda d: d["findings"].append("not a finding"),
+        lambda d: d.pop("checked"),
+        lambda d: d["findings"][0].pop("fixed_on"),
+        lambda d: d["findings"][0].update(fixed_on="last week"),
+        lambda d: d.update(checked="R"),
+        lambda d: d.update(checked=[1]),
     ],
 )
 def test_a_damaged_document_is_refused_clearly(damage):

@@ -26,15 +26,14 @@ cut, never followed.
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
 from ..core.ledger import Acceptance, AnswerProblem, IgnoredAnswer, Signals, format_id
+from ..text import as_data
 
 REASON_LIMIT = 200
-CUT_MARK = "..."
 
 # ASCII digits only, and at most nine: other digits are not ids, and a
 # number thousands of digits long would stop the conversion to int.
@@ -45,12 +44,6 @@ ACCEPTANCE = re.compile(
     r"(?:\s+because\b(?P<reason>.*))?\s*$"
 )
 DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-
-# Unicode categories that never show as text: controls, format characters
-# such as the ones that reverse the direction of text, private use and
-# surrogates. A reason keeps none of them.
-HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs"})
-
 
 @dataclass(frozen=True)
 class WrittenLine:
@@ -110,19 +103,6 @@ def read_answers(lines: Iterable[WrittenLine], messages: Iterable[CommitMessage]
     )
 
 
-def as_data(text: str, limit: int = REASON_LIMIT) -> str:
-    """Return ``text`` fit to show: visible characters, single spaces, cut to ``limit``."""
-    visible = "".join(
-        " " if character.isspace() else character
-        for character in text
-        if character.isspace() or unicodedata.category(character) not in HIDDEN_CATEGORIES
-    )
-    single = " ".join(visible.split())
-    if len(single) <= limit:
-        return single
-    return single[: limit - len(CUT_MARK)].rstrip() + CUT_MARK
-
-
 def _trusted(day: date | None, today: date) -> date | None:
     return None if day is None or day > today else day
 
@@ -151,7 +131,7 @@ def _read_acceptance(line: WrittenLine) -> _Found | IgnoredAnswer | None:
         return IgnoredAnswer(line.path, line.number, finding_id, AnswerProblem.BAD_FORMAT)
     finding_id = format_id(int(match["number"]))
     until = _day(match["until"])
-    reason = as_data(match["reason"] or "")
+    reason = as_data(match["reason"] or "", REASON_LIMIT)
     if until is None:
         return IgnoredAnswer(line.path, line.number, finding_id, AnswerProblem.BAD_DATE)
     if not reason:

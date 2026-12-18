@@ -6,8 +6,15 @@ from datetime import date
 import pytest
 
 from tychoscope.core.findings import Category, Finding, Severity
-from tychoscope.core.ledger import Acceptance, Ledger, Signals, Status, advance
+from tychoscope.core.ledger import Acceptance, Ledger, Signals, Status
+from tychoscope.core.ledger import advance as ledger_advance
 from tychoscope.core.priority import is_urgent, needs_attention, suggest_inherited
+
+
+def advance(ledger, observed, signals, today):
+    """Run the ledger with the one check of these tests."""
+    return ledger_advance(ledger, observed, signals, today, checks={"R"})
+
 
 NOTHING = Signals()
 

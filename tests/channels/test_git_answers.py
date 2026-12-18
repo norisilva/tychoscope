@@ -220,7 +220,7 @@ def test_a_synthetic_sequence_goes_through_every_state(tmp_path, repository):
             check_context = context(copy.root, day, addon="bandit", checks=("bandit",))
             observed = [f for f in BanditCheck().run(check_context) if f.rule == "bandit.B602"]
             signals = GitChannel().answers(context(copy.root, day))
-        ledger = advance(ledger, observed, signals, day).ledger
+        ledger = advance(ledger, observed, signals, day, checks={"bandit"}).ledger
         [tracked] = ledger.findings
         return tracked
 
@@ -247,8 +247,12 @@ def test_a_synthetic_sequence_goes_through_every_state(tmp_path, repository):
     # fix being confirmed: a regression needs a fresh answer.
     assert (reopened.id, reopened.status) == ("TYC-0001", Status.REOPENED)
 
-    write_and_commit(repository, {}, "TYC-0001 is back, looking again", date(2026, 12, 10))
-    assert run_on(date(2026, 12, 10)).status is Status.RECEIVED
+    # One more run with no new answer: the old ones still do not count.
+    write_and_commit(repository, {"README.md": "# sample, again\n"}, "unrelated", date(2026, 12, 10))
+    assert run_on(date(2026, 12, 10)).status is Status.REOPENED
+
+    write_and_commit(repository, {}, "TYC-0001 is back, looking again", date(2026, 12, 11))
+    assert run_on(date(2026, 12, 11)).status is Status.RECEIVED
 
 
 def test_the_machines_git_settings_do_not_bend_the_reading(repository, monkeypatch, tmp_path):

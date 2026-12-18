@@ -8,13 +8,13 @@ the core never reads the clock.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 import re
 from enum import Enum
 
-from .findings import Category, Finding, Severity, check_identity
+from .findings import Category, Finding, Severity, check_identity, check_of
 
 ID_PREFIX = "TYC-"
 ID_PATTERN = re.compile(r"TYC-\d{4,}")
@@ -99,6 +99,7 @@ class TrackedFinding:
     baseline: bool
     acknowledged_on: date | None = None
     acceptance: Acceptance | None = None
+    fixed_on: date | None = None
 
     def __post_init__(self) -> None:
         check_identity(self.rule, self.path)
@@ -116,9 +117,15 @@ class TrackedFinding:
 
 @dataclass(frozen=True)
 class Ledger:
+    """Every finding ever seen, and the checks that have finished a run.
+
+    A check's first finished run is its baseline, whenever it happens.
+    """
+
     findings: tuple[TrackedFinding, ...]
     next_number: int
     last_run: date | None
+    checked: frozenset[str] = frozenset()
 
     @classmethod
     def empty(cls) -> Ledger:
@@ -134,6 +141,9 @@ class RunChanges:
     acceptance_ended: tuple[str, ...] = ()
     fixed: tuple[str, ...] = ()
     reopened: tuple[str, ...] = ()
+    worse: tuple[str, ...] = ()
+    better: tuple[str, ...] = ()
+    unchecked: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -142,43 +152,87 @@ class RunResult:
     changes: RunChanges
 
 
-def advance(ledger: Ledger, observed: Iterable[Finding], signals: Signals, today: date) -> RunResult:
+def advance(
+    ledger: Ledger,
+    observed: Iterable[Finding],
+    signals: Signals,
+    today: date,
+    *,
+    checks: Collection[str],
+    failed: Collection[str] = (),
+) -> RunResult:
     """Apply one run to the ledger.
 
-    On the first run every finding becomes baseline. Afterwards a finding
-    never seen before is new, one that disappears is fixed, and one that
-    comes back after a fix is reopened, with its old id. Ids are never
-    reused.
+    ``checks`` names the checks of this run, and ``failed`` those of them
+    that did not finish. On a check's first finished run, every finding of
+    it becomes baseline. Afterwards a finding never seen before is new, one
+    that disappears is fixed, and one that comes back after a fix is
+    reopened, with its old id. Ids are never reused. A finding whose
+    severity rises is worse; one whose severity falls is better.
+
+    The findings of a failed check are not fixed, since their absence
+    proves nothing, and are listed as unchecked. The findings of a check no
+    longer run are not judged either. The team's answers and the end of
+    acceptances still apply to both.
 
     A run dated before the last one is refused: with machines whose clocks
     disagree, it would move dates backwards and revive ended acceptances.
     """
     if ledger.last_run is not None and today < ledger.last_run:
         raise ValueError(f"a run on {today} cannot follow the run on {ledger.last_run}")
+    ran, broken = _check_names(checks), _check_names(failed)
     seen = _index(observed)
+    _check_consistency(ran, broken, seen.values())
     changes: dict[str, list[str]] = {name: [] for name in RunChanges.__dataclass_fields__}
 
     updated = []
     for tracked in ledger.findings:
+        check = check_of(tracked.rule)
         finding = seen.get(tracked.key)
-        if finding is None:
+        if check not in ran:
+            updated.append(_answers_only(tracked, signals, today, changes))
+        elif check in broken:
+            updated.append(_on_unchecked(tracked, signals, today, changes))
+        elif finding is None:
             updated.append(_on_missing(tracked, today, changes))
         else:
             updated.append(_on_seen(tracked, finding, signals, today, changes))
 
     known = {tracked.key for tracked in ledger.findings}
-    is_first_run = ledger.last_run is None
     next_number = ledger.next_number
     for key in sorted(seen.keys() - known):
-        tracked = _track(seen[key], format_id(next_number), today, baseline=is_first_run)
+        baseline = check_of(seen[key].rule) not in ledger.checked
+        tracked = _track(seen[key], format_id(next_number), today, baseline=baseline)
         updated.append(tracked)
-        changes["baseline" if is_first_run else "new"].append(tracked.id)
+        changes["baseline" if baseline else "new"].append(tracked.id)
         next_number += 1
 
     return RunResult(
-        ledger=Ledger(findings=tuple(updated), next_number=next_number, last_run=today),
+        ledger=Ledger(
+            findings=tuple(updated),
+            next_number=next_number,
+            last_run=today,
+            checked=ledger.checked | (ran - broken),
+        ),
         changes=RunChanges(**{name: tuple(ids) for name, ids in changes.items()}),
     )
+
+
+def _check_names(names: Collection[str]) -> frozenset[str]:
+    if isinstance(names, str):
+        raise TypeError(f"checks and failed take collections of check names, not one string: {names!r}")
+    return frozenset(names)
+
+
+def _check_consistency(ran: frozenset[str], broken: frozenset[str], observed: Iterable[Finding]) -> None:
+    if broken - ran:
+        raise ValueError(f"checks that failed but were not run: {sorted(broken - ran)}")
+    for finding in observed:
+        check = check_of(finding.rule)
+        if check not in ran:
+            raise ValueError(f"a finding was reported by a check that was not run: {finding.key}")
+        if check in broken:
+            raise ValueError(f"a finding was reported by a check that failed: {finding.key}")
 
 
 def _index(observed: Iterable[Finding]) -> dict[str, Finding]:
@@ -219,7 +273,32 @@ def _on_missing(tracked: TrackedFinding, today: date, changes: dict[str, list[st
     if tracked.status is Status.FIXED:
         return tracked
     changes["fixed"].append(tracked.id)
-    return _move(tracked, Status.FIXED, today, acceptance=None)
+    return _move(tracked, Status.FIXED, today, acceptance=None, fixed_on=today)
+
+
+def _on_unchecked(
+    tracked: TrackedFinding,
+    signals: Signals,
+    today: date,
+    changes: dict[str, list[str]],
+) -> TrackedFinding:
+    """List a finding whose check failed, and apply the answers to it."""
+    if tracked.status is not Status.FIXED:
+        changes["unchecked"].append(tracked.id)
+    return _answers_only(tracked, signals, today, changes)
+
+
+def _answers_only(
+    tracked: TrackedFinding,
+    signals: Signals,
+    today: date,
+    changes: dict[str, list[str]],
+) -> TrackedFinding:
+    """Apply the team's answers and the end of acceptances, without judging the code."""
+    if tracked.status is Status.FIXED:
+        return tracked
+    tracked = _remember_acknowledgement(tracked, signals)
+    return _apply_answers(tracked, signals.acceptances.get(tracked.id), today, changes)
 
 
 def _on_seen(
@@ -229,6 +308,10 @@ def _on_seen(
     today: date,
     changes: dict[str, list[str]],
 ) -> TrackedFinding:
+    if finding.severity > tracked.severity:
+        changes["worse"].append(tracked.id)
+    elif finding.severity < tracked.severity:
+        changes["better"].append(tracked.id)
     tracked = replace(
         tracked,
         severity=finding.severity,
@@ -236,16 +319,21 @@ def _on_seen(
         line=finding.line,
         message=finding.message,
     )
-    fixed_on = None
     if tracked.status is Status.FIXED:
-        fixed_on = tracked.since
         changes["reopened"].append(tracked.id)
         # A regression needs a fresh answer: only one written after the fix counts.
         tracked = _move(tracked, Status.REOPENED, today, baseline=False, acknowledged_on=None)
-    written_on = signals.acknowledged.get(tracked.id)
-    if written_on is not None and tracked.acknowledged_on is None and (fixed_on is None or written_on > fixed_on):
-        tracked = replace(tracked, acknowledged_on=written_on)
+    tracked = _remember_acknowledgement(tracked, signals)
     return _apply_answers(tracked, signals.acceptances.get(tracked.id), today, changes)
+
+
+def _remember_acknowledgement(tracked: TrackedFinding, signals: Signals) -> TrackedFinding:
+    """Keep the first answer naming the finding; after a fix, only one written later."""
+    written_on = signals.acknowledged.get(tracked.id)
+    fixed_on = tracked.fixed_on
+    if written_on is not None and tracked.acknowledged_on is None and (fixed_on is None or written_on > fixed_on):
+        return replace(tracked, acknowledged_on=written_on)
+    return tracked
 
 
 def _apply_answers(

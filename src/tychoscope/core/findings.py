@@ -44,6 +44,15 @@ class Finding:
         return f"{self.rule}:{self.fingerprint}"
 
 
+def check_of(rule: str) -> str:
+    """The check a rule belongs to: the part of the rule before the first dot.
+
+    Every check names its rules ``<check>.<rule>``, so a run can tell which
+    findings a failed check would have reported.
+    """
+    return rule.partition(".")[0]
+
+
 def check_identity(rule: str, path: str) -> None:
     """Refuse values that would make two findings share a key, or one
     finding get two keys on different operating systems."""

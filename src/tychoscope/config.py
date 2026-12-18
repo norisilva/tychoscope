@@ -14,6 +14,11 @@ is refused, so a typo never silently turns a setting off.
 
     [targets.kalmetra.settings.contracts]                  # one table per add-on
     layers = ["core", "adapters"]
+
+    [targets.kalmetra.report]                              # optional
+    language = "pt_BR"                                     # "en" by default
+    ascii_only = true                                      # no accents
+    suggestions = 3                                        # inherited findings to suggest
 """
 
 from __future__ import annotations
@@ -40,7 +45,9 @@ UNSAFE_BRANCH = re.compile(r"^-|[\s\x00-\x1f\x7f]")
 NO_SETTINGS: Mapping[str, Any] = MappingProxyType({})
 
 TOP_LEVEL_KEYS = frozenset({"schema", "targets"})
-TARGET_KEYS = frozenset({"source", "branch", "checks", "channel", "settings"})
+TARGET_KEYS = frozenset({"source", "branch", "checks", "channel", "settings", "report"})
+REPORT_KEYS = frozenset({"language", "ascii_only", "suggestions"})
+REPORT_LANGUAGES = ("en", "pt_BR")
 
 
 class ConfigError(ValueError):
@@ -71,6 +78,13 @@ Source = GitUrl | LocalFolder
 
 
 @dataclass(frozen=True)
+class ReportSettings:
+    language: str = "en"
+    ascii_only: bool = False
+    suggestions: int = 3
+
+
+@dataclass(frozen=True)
 class Target:
     name: str
     source: Source
@@ -78,6 +92,7 @@ class Target:
     checks: tuple[str, ...]
     channel: str
     settings: Mapping[str, Mapping[str, Any]]
+    report: ReportSettings = ReportSettings()
 
     def settings_for(self, addon: str) -> Mapping[str, Any]:
         """Return the settings of one add-on, read-only; empty if none."""
@@ -142,7 +157,25 @@ def _target(name: str, fields: object, base_dir: Path) -> Target:
         checks=checks,
         channel=channel,
         settings=_settings(fields.get("settings", {}), {*checks, channel}, f"{where}.settings"),
+        report=_report(fields.get("report", {}), f"{where}.report"),
     )
+
+
+def _report(value: object, where: str) -> ReportSettings:
+    if not isinstance(value, dict):
+        raise ConfigError(f"{where}: must be a table")
+    _refuse_unknown_keys(value, REPORT_KEYS, where)
+    default = ReportSettings()
+    language = value.get("language", default.language)
+    if language not in REPORT_LANGUAGES:
+        raise ConfigError(f"{where}.language: must be one of {list(REPORT_LANGUAGES)}")
+    ascii_only = value.get("ascii_only", default.ascii_only)
+    if type(ascii_only) is not bool:
+        raise ConfigError(f"{where}.ascii_only: must be true or false")
+    suggestions = value.get("suggestions", default.suggestions)
+    if type(suggestions) is not int or suggestions < 0:
+        raise ConfigError(f"{where}.suggestions: must be a whole number, 0 or more")
+    return ReportSettings(language=language, ascii_only=ascii_only, suggestions=suggestions)
 
 
 def _refuse_unknown_keys(table: Mapping[str, object], known: frozenset[str], where: str) -> None:

@@ -33,6 +33,24 @@ O achado que volta é marcado como reaberto, e só uma resposta escrita depois d
 
 O Tychoscope nunca manda ninguém executar nada: ele informa, e quem decide é o time.
 
+## O relatório
+
+Cada rodada deixa dois arquivos para o time:
+
+- `report.md`: o que passa na frente, o que mudou, o estado de cada achado e há quanto tempo, os aceites com a validade, as respostas que não contaram e alguns herdados que vale corrigir em seguida.
+- `ledger.json`: o histórico inteiro, num formato versionado.
+
+O relatório sai em inglês, a não ser que o alvo escolha outra coisa na configuração:
+
+```toml
+[targets.meu-app.report]
+language = "pt_BR"   # "en" ou "pt_BR"
+ascii_only = true    # sem acento, para ferramentas que estragam acentos
+suggestions = 3      # herdados a sugerir
+```
+
+Quando uma conferência falha, os achados dela não contam como corrigidos, e o relatório diz qual falhou. O motivo fica no log da rodada, porque um erro pode citar o código.
+
 ## Add-ons
 
 As conferências e os canais são add-ons, e os que vêm de fábrica se encaixam do mesmo jeito que os seus.

@@ -212,11 +212,11 @@ def test_malformed_settings_are_refused(settings, where):
 
 def test_a_new_high_finding_jumps_the_queue_and_an_inherited_one_does_not(tmp_path):
     root = make_tree(tmp_path, {"app/old.py": SHELL})
-    first = advance(Ledger.empty(), scan(root, parse_settings({})), Signals(), date(2026, 12, 18))
+    first = advance(Ledger.empty(), scan(root, parse_settings({})), Signals(), date(2026, 12, 18), checks={"bandit"})
     assert needs_attention(first.ledger) == ()
 
     make_tree(root, {"app/new.py": SHELL.replace("cmd", "command")})
-    second = advance(first.ledger, scan(root, parse_settings({})), Signals(), date(2026, 12, 19))
+    second = advance(first.ledger, scan(root, parse_settings({})), Signals(), date(2026, 12, 19), checks={"bandit"})
     assert [tracked.path for tracked in needs_attention(second.ledger)] == ["app/new.py"]
 
 

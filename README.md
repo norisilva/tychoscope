@@ -33,6 +33,24 @@ A finding that comes back is marked reopened, and only an answer written after t
 
 Tychoscope never tells anyone to run anything: it informs, and the team decides.
 
+## The report
+
+Each run leaves two files for the team:
+
+- `report.md`: what jumps the queue, what changed, the state of every finding and for how long, the acceptances with their end, the answers that did not count, and a few inherited findings worth fixing next.
+- `ledger.json`: the whole history, in a versioned format.
+
+The report is in English by default. Each target can choose otherwise in its configuration:
+
+```toml
+[targets.my-app.report]
+language = "pt_BR"   # "en" or "pt_BR"
+ascii_only = true    # no accents, for tools that mangle them
+suggestions = 3      # inherited findings to suggest
+```
+
+When a check fails, its findings are not taken as fixed, and the report names it. Why it failed stays in the log of the run, because an error can quote the code.
+
 ## Add-ons
 
 Checks and channels are add-ons, and the built-in ones plug in the same way as yours.

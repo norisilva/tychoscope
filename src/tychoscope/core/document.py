@@ -30,6 +30,7 @@ def ledger_to_document(ledger: Ledger) -> dict[str, Any]:
         "schema": SCHEMA,
         "last_run": _date_to_text(ledger.last_run),
         "next_number": ledger.next_number,
+        "checked": sorted(ledger.checked),
         "findings": [_finding_to_document(tracked) for tracked in ledger.findings],
     }
 
@@ -49,6 +50,7 @@ def ledger_from_document(document: dict[str, Any]) -> Ledger:
             findings=tuple(_finding_from_document(item) for item in _expect(document["findings"], list, "findings")),
             next_number=_expect(document["next_number"], int, "next_number"),
             last_run=_date_from_text(document["last_run"]),
+            checked=frozenset(_names(document["checked"])),
         )
         _check_ids(ledger)
     except InvalidDocument:
@@ -74,6 +76,13 @@ def _check_ids(ledger: Ledger) -> None:
         )
 
 
+def _names(value: Any) -> list[str]:
+    names = _expect(value, list, "checked")
+    if not all(type(name) is str for name in names):
+        raise InvalidDocument("checked must list check names as text")
+    return names
+
+
 def _expect(value: Any, kind: type, name: str) -> Any:
     if type(value) is not kind:
         raise InvalidDocument(f"{name} must be {kind.__name__}, not {type(value).__name__}")
@@ -96,6 +105,7 @@ def _finding_to_document(tracked: TrackedFinding) -> dict[str, Any]:
         "first_seen": tracked.first_seen.isoformat(),
         "baseline": tracked.baseline,
         "acknowledged_on": _date_to_text(tracked.acknowledged_on),
+        "fixed_on": _date_to_text(tracked.fixed_on),
         "acceptance": None
         if acceptance is None
         else {"until": acceptance.until.isoformat(), "reason": acceptance.reason},
@@ -119,6 +129,7 @@ def _finding_from_document(item: dict[str, Any]) -> TrackedFinding:
         first_seen=date.fromisoformat(item["first_seen"]),
         baseline=_expect(item["baseline"], bool, "baseline"),
         acknowledged_on=_date_from_text(item["acknowledged_on"]),
+        fixed_on=_date_from_text(item["fixed_on"]),
         acceptance=None
         if acceptance is None
         else Acceptance(until=date.fromisoformat(acceptance["until"]), reason=acceptance["reason"]),

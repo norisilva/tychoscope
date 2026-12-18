@@ -4,13 +4,21 @@ from datetime import date
 
 import pytest
 
-from tychoscope.core.findings import Category, Finding, Severity
-from tychoscope.core.ledger import Acceptance, AnswerProblem, IgnoredAnswer, Ledger, Signals, Status, advance
+from tychoscope.core.findings import Category, Finding, Severity, check_of
+from tychoscope.core.ledger import Acceptance, AnswerProblem, IgnoredAnswer, Ledger, Signals, Status
+from tychoscope.core.ledger import advance as ledger_advance
 
 DAY_1 = date(2026, 12, 17)
 DAY_2 = date(2026, 12, 18)
 DAY_3 = date(2026, 12, 19)
 NOTHING = Signals()
+CHECKS = frozenset({"ARCH-C1", "ARCH-C2", "bandit", "contracts"})
+
+
+def advance(ledger, observed, signals, today, **options):
+    """Run the ledger with every check of these tests, unless a test says otherwise."""
+    options.setdefault("checks", CHECKS)
+    return ledger_advance(ledger, observed, signals, today, **options)
 
 
 def finding(fingerprint="a.py imports b", *, rule="ARCH-C1", line=10, severity=Severity.MEDIUM,
@@ -277,3 +285,141 @@ def test_ignored_answers_are_carried_for_the_report_and_change_nothing():
     without = advance(ledger, (finding(),), NOTHING, DAY_2)
     assert with_note == without
     assert Signals().ignored == ()
+
+
+# Each check has its own baseline, and a check that fails says nothing
+
+
+def test_findings_of_a_check_that_failed_are_not_fixed():
+    ledger = first_run(finding("x", rule="bandit.B602"), finding("y", rule="contracts.C1"))
+    result = advance(ledger, (), NOTHING, DAY_2, failed={"bandit"})
+    states = {tracked.rule: tracked.status for tracked in result.ledger.findings}
+    assert states == {"bandit.B602": Status.OPEN, "contracts.C1": Status.FIXED}
+    assert result.changes.unchecked == ("TYC-0001",)
+    assert result.changes.fixed == ("TYC-0002",)
+
+
+def test_findings_of_a_check_that_failed_still_take_answers():
+    ledger = first_run(finding("x", rule="bandit.B602"))
+    signals = Signals(acknowledged={"TYC-0001": DAY_2})
+    tracked = only(advance(ledger, (), signals, DAY_2, failed={"bandit"}).ledger)
+    assert (tracked.status, tracked.acknowledged_on) == (Status.RECEIVED, DAY_2)
+
+
+def test_an_acceptance_ends_on_its_date_even_while_its_check_fails():
+    ledger = first_run(finding("x", rule="bandit.B602"))
+    accepted = Signals(acceptances={"TYC-0001": Acceptance(until=DAY_2, reason="r")})
+    ledger = advance(ledger, (finding("x", rule="bandit.B602"),), accepted, DAY_2).ledger
+    result = advance(ledger, (), accepted, DAY_3, failed={"bandit"})
+    assert only(result.ledger).status is Status.OPEN
+    assert result.changes.acceptance_ended == ("TYC-0001",)
+
+
+def test_a_fixed_finding_of_a_check_that_failed_stays_fixed_and_is_not_listed():
+    ledger = advance(first_run(finding("x", rule="bandit.B602")), (), NOTHING, DAY_2).ledger
+    result = advance(ledger, (), NOTHING, DAY_3, failed={"bandit"})
+    assert only(result.ledger).status is Status.FIXED
+    assert result.changes.unchecked == ()
+
+
+def test_findings_of_a_check_no_longer_run_are_left_alone():
+    ledger = first_run(finding("x", rule="bandit.B602"), finding("y", rule="contracts.C1"))
+    result = advance(ledger, (), NOTHING, DAY_2, checks={"contracts"})
+    states = {tracked.rule: tracked.status for tracked in result.ledger.findings}
+    assert states == {"bandit.B602": Status.OPEN, "contracts.C1": Status.FIXED}
+    assert result.changes.unchecked == ()
+
+
+def test_a_check_that_fails_on_the_first_run_takes_its_baseline_when_it_first_works():
+    ledger = advance(Ledger.empty(), (finding("y", rule="contracts.C1"),), NOTHING, DAY_1,
+                     checks={"bandit", "contracts"}, failed={"bandit"}).ledger
+    result = advance(ledger, (finding("x", rule="bandit.B602"), finding("y", rule="contracts.C1")), NOTHING, DAY_2,
+                     checks={"bandit", "contracts"})
+    late = next(tracked for tracked in result.ledger.findings if tracked.rule == "bandit.B602")
+    assert late.baseline
+    assert result.changes.baseline == (late.id,)
+    assert result.changes.new == ()
+
+
+def test_a_check_added_later_takes_its_own_baseline():
+    ledger = advance(Ledger.empty(), (), NOTHING, DAY_1, checks={"contracts"}).ledger
+    result = advance(ledger, (finding("x", rule="bandit.B602"),), NOTHING, DAY_2, checks={"contracts", "bandit"})
+    assert only(result.ledger).baseline
+    later = advance(result.ledger, (finding("x", rule="bandit.B602"), finding("z", rule="bandit.B602")), NOTHING,
+                    DAY_3, checks={"contracts", "bandit"})
+    assert later.changes.new == ("TYC-0002",)
+
+
+def test_the_ledger_remembers_which_checks_have_run():
+    ledger = advance(Ledger.empty(), (), NOTHING, DAY_1, checks={"bandit", "contracts"}, failed={"bandit"}).ledger
+    assert ledger.checked == frozenset({"contracts"})
+
+
+@pytest.mark.parametrize(
+    "options, message",
+    [
+        ({"checks": {"bandit"}, "failed": {"bandit"}}, "failed"),
+        ({"checks": {"contracts"}}, "not run"),
+        ({"checks": "bandit"}, "names"),
+        ({"checks": {"bandit"}, "failed": "bandit"}, "names"),
+        ({"checks": {"contracts"}, "failed": {"bandit"}}, "not run"),
+    ],
+)
+def test_inconsistent_checks_are_refused(options, message):
+    with pytest.raises((ValueError, TypeError), match=message):
+        ledger_advance(Ledger.empty(), (finding("x", rule="bandit.B602"),), NOTHING, DAY_1, **options)
+
+
+def test_the_check_of_a_rule_is_the_part_before_the_first_dot():
+    assert check_of("bandit.B602") == "bandit"
+    assert check_of("contracts.C2.extra") == "contracts"
+    assert check_of("ARCH-C1") == "ARCH-C1"
+
+
+# Worse and better
+
+
+def test_a_finding_whose_severity_rises_is_worse():
+    ledger = later_run(finding(severity=Severity.LOW))
+    result = advance(ledger, (finding(severity=Severity.HIGH),), NOTHING, DAY_3)
+    assert result.changes.worse == ("TYC-0001",)
+    assert result.changes.better == ()
+
+
+def test_a_finding_whose_severity_falls_is_better():
+    ledger = later_run(finding(severity=Severity.HIGH))
+    result = advance(ledger, (finding(severity=Severity.MEDIUM),), NOTHING, DAY_3)
+    assert result.changes.better == ("TYC-0001",)
+    assert result.changes.worse == ()
+
+
+def test_a_finding_with_the_same_severity_is_neither():
+    ledger = later_run(finding())
+    result = advance(ledger, (finding(line=99),), NOTHING, DAY_3)
+    assert (result.changes.worse, result.changes.better) == ((), ())
+
+
+def test_an_old_answer_never_counts_for_a_regression_even_runs_later():
+    ledger = first_run(finding())
+    early = Signals(acknowledged={"TYC-0001": DAY_1})
+    ledger = advance(ledger, (), early, DAY_2).ledger  # fixed
+    ledger = advance(ledger, (finding(),), early, date(2026, 12, 20)).ledger  # reopened
+    tracked = only(advance(ledger, (finding(),), early, date(2026, 12, 21)).ledger)
+    assert tracked.status is Status.REOPENED
+    assert tracked.fixed_on == DAY_2
+
+
+def test_an_answer_after_the_fix_counts_on_any_later_run():
+    ledger = advance(first_run(finding()), (), NOTHING, DAY_2).ledger
+    ledger = advance(ledger, (finding(),), NOTHING, date(2026, 12, 20)).ledger
+    fresh = Signals(acknowledged={"TYC-0001": date(2026, 12, 21)})
+    assert only(advance(ledger, (finding(),), fresh, date(2026, 12, 21)).ledger).status is Status.RECEIVED
+
+
+def test_an_acceptance_ends_on_its_date_for_a_check_no_longer_run():
+    ledger = first_run(finding("x", rule="bandit.B602"))
+    accepted = Signals(acceptances={"TYC-0001": Acceptance(until=DAY_2, reason="r")})
+    ledger = advance(ledger, (finding("x", rule="bandit.B602"),), accepted, DAY_2).ledger
+    result = advance(ledger, (), accepted, DAY_3, checks={"contracts"})
+    assert only(result.ledger).status is Status.OPEN
+    assert result.changes.unchecked == ()
